@@ -157,6 +157,28 @@ run "enabled_by_default" {
   }
 }
 
+// The default single NAT gateway gives one private route table, which cannot
+// tell "every private route table" from "only the first one". One NAT gateway
+// per AZ gives one private route table per AZ.
+run "attaches_every_private_route_table" {
+  variables {
+    vpc = {
+      single_nat_gateway     = false
+      one_nat_gateway_per_az = true
+    }
+  }
+
+  assert {
+    condition     = length(module.vpc.private_route_table_ids) == 3
+    error_message = "One NAT gateway per AZ must give one private route table per AZ."
+  }
+
+  assert {
+    condition     = aws_vpc_endpoint.s3[0].route_table_ids == toset(module.vpc.private_route_table_ids)
+    error_message = "The S3 endpoint must be attached to every private route table."
+  }
+}
+
 run "disabled" {
   command = plan
 
