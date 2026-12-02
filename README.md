@@ -108,9 +108,36 @@ vpc = {
 }
 ```
 
+# S3 Gateway Endpoint
+
+The root module creates an S3 gateway VPC endpoint by default and attaches it to the private subnet route tables. AWS adds a route for the regional S3 prefix list to each of those route tables. That route is more specific than the `0.0.0.0/0` NAT route, so S3 traffic from the private subnets (Fleet's software installer and carve buckets, and image layers from ECR) no longer goes through the NAT gateway and is no longer billed for NAT data processing. Gateway endpoints have no charge of their own.
+
+Clients keep using the normal regional S3 DNS names, and those names still resolve to S3's public IP addresses. Only the route to those addresses changes. Buckets in other regions are not covered and still go through the NAT gateway.
+
+To opt out, set:
+
+```hcl
+vpc = {
+  enable_s3_gateway_endpoint = false
+}
+```
+
+## Upgrade impact
+
+Upgrading an existing deployment to a version with this endpoint has these effects:
+
+* **One-time S3 connection reset.** Adding the endpoint routes changes the network path, and AWS drops TCP connections to S3 that are open from the private subnets at that moment. Those connections are not resumed. New requests use the endpoint right away, but S3 requests in flight during the apply, such as a large software installer upload or a carve upload, can fail and need to be retried. Apply during a low-traffic window. Removing the endpoint later (`enable_s3_gateway_endpoint = false`) causes the same one-time reset.
+* **S3 sees private source IPs.** Requests through the endpoint reach S3 from the tasks' private VPC addresses, not from the NAT gateway's Elastic IP. Bucket policies or IAM policies that allow access with `aws:SourceIp` on the NAT Elastic IP will start denying these requests. Use `aws:SourceVpce` (the `s3_gateway_endpoint.id` output), `aws:SourceVpc`, or `aws:VpcSourceIp` instead.
+* **Existing S3 gateway endpoints.** A route table can have only one S3 endpoint route. If an S3 gateway endpoint created outside this module is already associated with the private route tables, the apply fails. Either set `enable_s3_gateway_endpoint = false` and keep the existing endpoint, or delete it and let this module create a new one. Deleting it causes the connection reset described above.
+* **Restricted egress rules.** Security groups and network ACLs still apply to S3 traffic through the endpoint. The module's default egress rules allow it. If you have tightened egress, allow TCP 443 to the S3 prefix list (`s3_gateway_endpoint.prefix_list_id`).
+
+## DNS settings
+
+The endpoint works with the module's default `enable_dns_hostnames = false`. A gateway endpoint selects traffic by destination IP through the route table, and resolving S3's public DNS names needs only `enable_dns_support`, which defaults to `true`. AWS documentation for S3 gateway endpoints says to enable both DNS attributes when using the Amazon DNS server. AWS enforces that only for gateway endpoints with a non-default DNS record IP type, which this module does not set. Set `enable_dns_hostnames = true` if you add an S3 interface endpoint with private DNS, a private hosted zone, or another feature that requires it.
+
 # Migration Notes
 
-* Existing environments remain unchanged unless you opt into new KMS or Database Insights settings.
+* Existing environments remain unchanged unless you opt into new KMS or Database Insights settings. The S3 gateway endpoint is the exception: it is enabled by default. See [S3 Gateway Endpoint](#s3-gateway-endpoint) for its one-time upgrade impact.
 * For provided CMKs, ensure the key policy already allows the relevant AWS service.
 * Enabling KMS on existing CloudWatch log groups may require old log streams to be purged so all retained data is under the new key.
 
@@ -281,4 +308,5 @@ Edit `.header.md`, run `terraform init`, then run `terraform-docs markdown . > R
 | Name | Description |
 | ---- | ----------- |
 | <a name="output_byo-vpc"></a> [byo-vpc](#output\_byo-vpc) | n/a |
+| <a name="output_s3_gateway_endpoint"></a> [s3\_gateway\_endpoint](#output\_s3\_gateway\_endpoint) | The S3 gateway VPC endpoint attached to the private route tables, or null when vpc.enable\_s3\_gateway\_endpoint is false. Use .id for aws:SourceVpce bucket policy conditions and .prefix\_list\_id for security group rules. |
 | <a name="output_vpc"></a> [vpc](#output\_vpc) | n/a |
