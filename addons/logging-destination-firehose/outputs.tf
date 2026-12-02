@@ -19,23 +19,38 @@ output "fleet_extra_iam_policies" {
 
 output "fleet_s3_firehose_osquery_results_config" {
   value = {
-    bucket_name = aws_s3_bucket.osquery-results.bucket
+    bucket_name   = aws_s3_bucket.osquery-results.bucket
+    bucket_arn    = aws_s3_bucket.osquery-results.arn
+    bucket_region = aws_s3_bucket.osquery-results.region
+    # Referencing this output (e.g. from an aws_s3_bucket_replication_configuration)
+    # waits for the versioning resource, which S3 replication requires.
+    versioning_status = try(aws_s3_bucket_versioning.osquery-results[0].versioning_configuration[0].status, null)
   }
-  description = "S3 bucket details - osquery-results"
+  description = "S3 bucket details - osquery-results. bucket_arn, bucket_region and versioning_status are provided for wiring up replication or other external consumers."
 }
 
 output "fleet_s3_firehose_osquery_status_config" {
   value = {
-    bucket_name = aws_s3_bucket.osquery-status.bucket
+    bucket_name   = aws_s3_bucket.osquery-status.bucket
+    bucket_arn    = aws_s3_bucket.osquery-status.arn
+    bucket_region = aws_s3_bucket.osquery-status.region
+    # Referencing this output (e.g. from an aws_s3_bucket_replication_configuration)
+    # waits for the versioning resource, which S3 replication requires.
+    versioning_status = try(aws_s3_bucket_versioning.osquery-status[0].versioning_configuration[0].status, null)
   }
-  description = "S3 bucket details - osquery-status"
+  description = "S3 bucket details - osquery-status. bucket_arn, bucket_region and versioning_status are provided for wiring up replication or other external consumers."
 }
 
 output "fleet_s3_firehose_audit_config" {
   value = {
-    bucket_name = aws_s3_bucket.audit.bucket
+    bucket_name   = aws_s3_bucket.audit.bucket
+    bucket_arn    = aws_s3_bucket.audit.arn
+    bucket_region = aws_s3_bucket.audit.region
+    # Referencing this output (e.g. from an aws_s3_bucket_replication_configuration)
+    # waits for the versioning resource, which S3 replication requires.
+    versioning_status = try(aws_s3_bucket_versioning.audit[0].versioning_configuration[0].status, null)
   }
-  description = "S3 bucket details - audit"
+  description = "S3 bucket details - audit. bucket_arn, bucket_region and versioning_status are provided for wiring up replication or other external consumers."
 }
 
 output "kms_key_arn" {

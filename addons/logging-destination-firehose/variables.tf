@@ -4,35 +4,200 @@ variable "prefix" {
 }
 
 variable "osquery_results_s3_bucket" {
+  description = <<-EOT
+    S3 bucket settings for the osquery results bucket.
+    - name: bucket name.
+    - expires_days: days until current objects expire (module-managed "expire" lifecycle rule).
+    - versioning_status: null (default) leaves versioning unmanaged/disabled. "Enabled" or "Suspended"
+      creates an aws_s3_bucket_versioning resource. Versioning is required on the source bucket for S3 replication.
+    - lifecycle_rules: extra lifecycle rules appended after the module-managed "expire" rule. A rule with
+      id = "expire" replaces the module-managed rule instead of being appended.
+  EOT
   type = object({
-    name         = optional(string, "fleet-osquery-results-archive")
-    expires_days = optional(number, 1)
+    name              = optional(string, "fleet-osquery-results-archive")
+    expires_days      = optional(number, 1)
+    versioning_status = optional(string)
+    lifecycle_rules = optional(list(object({
+      id     = string
+      status = optional(string, "Enabled")
+      filter = optional(object({
+        prefix                   = optional(string)
+        object_size_greater_than = optional(number)
+        object_size_less_than    = optional(number)
+        tags                     = optional(map(string))
+      }), {})
+      expiration = optional(object({
+        days                         = optional(number)
+        date                         = optional(string)
+        expired_object_delete_marker = optional(bool)
+      }))
+      transitions = optional(list(object({
+        days          = optional(number)
+        date          = optional(string)
+        storage_class = string
+      })), [])
+      noncurrent_version_expiration = optional(object({
+        noncurrent_days           = number
+        newer_noncurrent_versions = optional(number)
+      }))
+      noncurrent_version_transitions = optional(list(object({
+        noncurrent_days           = number
+        newer_noncurrent_versions = optional(number)
+        storage_class             = string
+      })), [])
+      abort_incomplete_multipart_upload_days = optional(number)
+    })), [])
   })
   default = {
     name         = "fleet-osquery-results-archive"
     expires_days = 1
   }
+
+  validation {
+    condition     = contains(["Enabled", "Suspended"], coalesce(var.osquery_results_s3_bucket.versioning_status, "Enabled"))
+    error_message = "osquery_results_s3_bucket.versioning_status must be null, \"Enabled\", or \"Suspended\"."
+  }
+
+  validation {
+    condition     = length(var.osquery_results_s3_bucket.lifecycle_rules) == length(distinct([for r in var.osquery_results_s3_bucket.lifecycle_rules : r.id]))
+    error_message = "osquery_results_s3_bucket.lifecycle_rules ids must be unique."
+  }
+
+  validation {
+    condition     = alltrue([for r in var.osquery_results_s3_bucket.lifecycle_rules : contains(["Enabled", "Disabled"], r.status)])
+    error_message = "osquery_results_s3_bucket.lifecycle_rules[*].status must be \"Enabled\" or \"Disabled\"."
+  }
 }
 
 variable "osquery_status_s3_bucket" {
+  description = <<-EOT
+    S3 bucket settings for the osquery status bucket.
+    - name: bucket name.
+    - expires_days: days until current objects expire (module-managed "expire" lifecycle rule).
+    - versioning_status: null (default) leaves versioning unmanaged/disabled. "Enabled" or "Suspended"
+      creates an aws_s3_bucket_versioning resource. Versioning is required on the source bucket for S3 replication.
+    - lifecycle_rules: extra lifecycle rules appended after the module-managed "expire" rule. A rule with
+      id = "expire" replaces the module-managed rule instead of being appended.
+  EOT
   type = object({
-    name         = optional(string, "fleet-osquery-status-archive")
-    expires_days = optional(number, 1)
+    name              = optional(string, "fleet-osquery-status-archive")
+    expires_days      = optional(number, 1)
+    versioning_status = optional(string)
+    lifecycle_rules = optional(list(object({
+      id     = string
+      status = optional(string, "Enabled")
+      filter = optional(object({
+        prefix                   = optional(string)
+        object_size_greater_than = optional(number)
+        object_size_less_than    = optional(number)
+        tags                     = optional(map(string))
+      }), {})
+      expiration = optional(object({
+        days                         = optional(number)
+        date                         = optional(string)
+        expired_object_delete_marker = optional(bool)
+      }))
+      transitions = optional(list(object({
+        days          = optional(number)
+        date          = optional(string)
+        storage_class = string
+      })), [])
+      noncurrent_version_expiration = optional(object({
+        noncurrent_days           = number
+        newer_noncurrent_versions = optional(number)
+      }))
+      noncurrent_version_transitions = optional(list(object({
+        noncurrent_days           = number
+        newer_noncurrent_versions = optional(number)
+        storage_class             = string
+      })), [])
+      abort_incomplete_multipart_upload_days = optional(number)
+    })), [])
   })
   default = {
     name         = "fleet-osquery-status-archive"
     expires_days = 1
   }
+
+  validation {
+    condition     = contains(["Enabled", "Suspended"], coalesce(var.osquery_status_s3_bucket.versioning_status, "Enabled"))
+    error_message = "osquery_status_s3_bucket.versioning_status must be null, \"Enabled\", or \"Suspended\"."
+  }
+
+  validation {
+    condition     = length(var.osquery_status_s3_bucket.lifecycle_rules) == length(distinct([for r in var.osquery_status_s3_bucket.lifecycle_rules : r.id]))
+    error_message = "osquery_status_s3_bucket.lifecycle_rules ids must be unique."
+  }
+
+  validation {
+    condition     = alltrue([for r in var.osquery_status_s3_bucket.lifecycle_rules : contains(["Enabled", "Disabled"], r.status)])
+    error_message = "osquery_status_s3_bucket.lifecycle_rules[*].status must be \"Enabled\" or \"Disabled\"."
+  }
 }
 
 variable "audit_s3_bucket" {
+  description = <<-EOT
+    S3 bucket settings for the audit bucket.
+    - name: bucket name.
+    - expires_days: days until current objects expire (module-managed "expire" lifecycle rule).
+    - versioning_status: null (default) leaves versioning unmanaged/disabled. "Enabled" or "Suspended"
+      creates an aws_s3_bucket_versioning resource. Versioning is required on the source bucket for S3 replication.
+    - lifecycle_rules: extra lifecycle rules appended after the module-managed "expire" rule. A rule with
+      id = "expire" replaces the module-managed rule instead of being appended.
+  EOT
   type = object({
-    name         = optional(string, "fleet-audit-archive")
-    expires_days = optional(number, 1)
+    name              = optional(string, "fleet-audit-archive")
+    expires_days      = optional(number, 1)
+    versioning_status = optional(string)
+    lifecycle_rules = optional(list(object({
+      id     = string
+      status = optional(string, "Enabled")
+      filter = optional(object({
+        prefix                   = optional(string)
+        object_size_greater_than = optional(number)
+        object_size_less_than    = optional(number)
+        tags                     = optional(map(string))
+      }), {})
+      expiration = optional(object({
+        days                         = optional(number)
+        date                         = optional(string)
+        expired_object_delete_marker = optional(bool)
+      }))
+      transitions = optional(list(object({
+        days          = optional(number)
+        date          = optional(string)
+        storage_class = string
+      })), [])
+      noncurrent_version_expiration = optional(object({
+        noncurrent_days           = number
+        newer_noncurrent_versions = optional(number)
+      }))
+      noncurrent_version_transitions = optional(list(object({
+        noncurrent_days           = number
+        newer_noncurrent_versions = optional(number)
+        storage_class             = string
+      })), [])
+      abort_incomplete_multipart_upload_days = optional(number)
+    })), [])
   })
   default = {
     name         = "fleet-audit-archive"
     expires_days = 1
+  }
+
+  validation {
+    condition     = contains(["Enabled", "Suspended"], coalesce(var.audit_s3_bucket.versioning_status, "Enabled"))
+    error_message = "audit_s3_bucket.versioning_status must be null, \"Enabled\", or \"Suspended\"."
+  }
+
+  validation {
+    condition     = length(var.audit_s3_bucket.lifecycle_rules) == length(distinct([for r in var.audit_s3_bucket.lifecycle_rules : r.id]))
+    error_message = "audit_s3_bucket.lifecycle_rules ids must be unique."
+  }
+
+  validation {
+    condition     = alltrue([for r in var.audit_s3_bucket.lifecycle_rules : contains(["Enabled", "Disabled"], r.status)])
+    error_message = "audit_s3_bucket.lifecycle_rules[*].status must be \"Enabled\" or \"Disabled\"."
   }
 }
 

@@ -1,6 +1,7 @@
 // Customer keys are not supported in our Fleet Terraforms at the moment. We will evaluate the
 // possibility of providing this capability in the future. 
-// No versioning on this bucket is by design.
+// Versioning is off by default; set versioning_status on the bucket variable to manage it
+// (required on the source bucket for S3 replication).
 // Bucket logging is not supported in our Fleet Terraforms at the moment. It can be enabled by the
 // organizations deploying Fleet, and we will evaluate the possibility of providing this capability
 // in the future.
@@ -73,6 +74,53 @@ locals {
       conditions = []
     }
   ]
+
+  # Lifecycle rules per bucket. The module-managed "expire" rule (driven by
+  # expires_days) comes first so the default configuration is unchanged from
+  # earlier module versions; a caller rule with id = "expire" replaces it.
+  # filter_and is precomputed because S3 requires an "and" block whenever a
+  # filter has more than one condition.
+  s3_buckets = {
+    osquery_results = var.osquery_results_s3_bucket
+    osquery_status  = var.osquery_status_s3_bucket
+    audit           = var.audit_s3_bucket
+  }
+
+  s3_lifecycle_rules = {
+    for key, bucket in local.s3_buckets : key => [
+      # Both concat arguments are for-expressions so they are tuples: concat
+      # panics when joining two lists whose object types differ only in
+      # null-typed attributes (the default rule vs. the typed caller rules).
+      for rule in concat(
+        [for d in [{
+          id     = "expire"
+          status = "Enabled"
+          filter = {
+            prefix                   = null
+            object_size_greater_than = null
+            object_size_less_than    = null
+            tags                     = null
+          }
+          expiration = {
+            days                         = bucket.expires_days
+            date                         = null
+            expired_object_delete_marker = null
+          }
+          transitions                            = []
+          noncurrent_version_expiration          = null
+          noncurrent_version_transitions         = []
+          abort_incomplete_multipart_upload_days = null
+        }] : d if !contains([for r in bucket.lifecycle_rules : r.id], "expire")],
+        [for r in bucket.lifecycle_rules : r],
+        ) : merge(rule, {
+          filter_tags = rule.filter.tags == null ? {} : rule.filter.tags
+          filter_and = (
+            length([for v in [rule.filter.prefix, rule.filter.object_size_greater_than, rule.filter.object_size_less_than] : v if v != null])
+            + length(rule.filter.tags == null ? {} : rule.filter.tags)
+          ) > 1
+      })
+    ]
+  }
 }
 
 resource "aws_s3_bucket" "osquery-results" { #tfsec:ignore:aws-s3-encryption-customer-key:exp:2022-07-01  #tfsec:ignore:aws-s3-enable-versioning #tfsec:ignore:aws-s3-enable-bucket-logging:exp:2022-06-15
@@ -80,16 +128,94 @@ resource "aws_s3_bucket" "osquery-results" { #tfsec:ignore:aws-s3-encryption-cus
   force_destroy = true
 }
 
+resource "aws_s3_bucket_versioning" "osquery-results" {
+  count  = local.s3_buckets.osquery_results.versioning_status == null ? 0 : 1
+  bucket = aws_s3_bucket.osquery-results.id
+  versioning_configuration {
+    status = local.s3_buckets.osquery_results.versioning_status
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "osquery-results" {
   bucket = aws_s3_bucket.osquery-results.bucket
-  rule {
-    filter {}
-    status = "Enabled"
-    id     = "expire"
-    expiration {
-      days = var.osquery_results_s3_bucket.expires_days
+
+  dynamic "rule" {
+    for_each = local.s3_lifecycle_rules.osquery_results
+    content {
+      id     = rule.value.id
+      status = rule.value.status
+
+      filter {
+        prefix                   = rule.value.filter_and ? null : rule.value.filter.prefix
+        object_size_greater_than = rule.value.filter_and ? null : rule.value.filter.object_size_greater_than
+        object_size_less_than    = rule.value.filter_and ? null : rule.value.filter.object_size_less_than
+
+        dynamic "tag" {
+          for_each = rule.value.filter_and ? {} : rule.value.filter_tags
+          content {
+            key   = tag.key
+            value = tag.value
+          }
+        }
+
+        dynamic "and" {
+          for_each = rule.value.filter_and ? [rule.value.filter] : []
+          content {
+            prefix                   = and.value.prefix
+            object_size_greater_than = and.value.object_size_greater_than
+            object_size_less_than    = and.value.object_size_less_than
+            tags                     = and.value.tags
+          }
+        }
+      }
+
+      dynamic "expiration" {
+        for_each = rule.value.expiration == null ? [] : [rule.value.expiration]
+        content {
+          days                         = expiration.value.days
+          date                         = expiration.value.date
+          expired_object_delete_marker = expiration.value.expired_object_delete_marker
+        }
+      }
+
+      dynamic "transition" {
+        for_each = rule.value.transitions
+        content {
+          days          = transition.value.days
+          date          = transition.value.date
+          storage_class = transition.value.storage_class
+        }
+      }
+
+      dynamic "noncurrent_version_expiration" {
+        for_each = rule.value.noncurrent_version_expiration == null ? [] : [rule.value.noncurrent_version_expiration]
+        content {
+          noncurrent_days           = noncurrent_version_expiration.value.noncurrent_days
+          newer_noncurrent_versions = noncurrent_version_expiration.value.newer_noncurrent_versions
+        }
+      }
+
+      dynamic "noncurrent_version_transition" {
+        for_each = rule.value.noncurrent_version_transitions
+        content {
+          noncurrent_days           = noncurrent_version_transition.value.noncurrent_days
+          newer_noncurrent_versions = noncurrent_version_transition.value.newer_noncurrent_versions
+          storage_class             = noncurrent_version_transition.value.storage_class
+        }
+      }
+
+      dynamic "abort_incomplete_multipart_upload" {
+        for_each = rule.value.abort_incomplete_multipart_upload_days == null ? [] : [rule.value.abort_incomplete_multipart_upload_days]
+        content {
+          days_after_initiation = abort_incomplete_multipart_upload.value
+        }
+      }
     }
   }
+
+  # AWS recommends applying versioning before lifecycle rules that act on
+  # noncurrent versions.
+  depends_on = [aws_s3_bucket_versioning.osquery-results]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "osquery-results" {
@@ -142,7 +268,8 @@ resource "aws_s3_bucket_policy" "deny_insecure_transport_osquery_results" {
 
 // Customer keys are not supported in our Fleet Terraforms at the moment. We will evaluate the
 // possibility of providing this capability in the future.
-// No versioning on this bucket is by design.
+// Versioning is off by default; set versioning_status on the bucket variable to manage it
+// (required on the source bucket for S3 replication).
 // Bucket logging is not supported in our Fleet Terraforms at the moment. It can be enabled by the
 // organizations deploying Fleet, and we will evaluate the possibility of providing this capability
 // in the future.
@@ -151,16 +278,94 @@ resource "aws_s3_bucket" "osquery-status" { #tfsec:ignore:aws-s3-encryption-cust
   force_destroy = true
 }
 
+resource "aws_s3_bucket_versioning" "osquery-status" {
+  count  = local.s3_buckets.osquery_status.versioning_status == null ? 0 : 1
+  bucket = aws_s3_bucket.osquery-status.id
+  versioning_configuration {
+    status = local.s3_buckets.osquery_status.versioning_status
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "osquery-status" {
   bucket = aws_s3_bucket.osquery-status.bucket
-  rule {
-    filter {}
-    status = "Enabled"
-    id     = "expire"
-    expiration {
-      days = var.osquery_status_s3_bucket.expires_days
+
+  dynamic "rule" {
+    for_each = local.s3_lifecycle_rules.osquery_status
+    content {
+      id     = rule.value.id
+      status = rule.value.status
+
+      filter {
+        prefix                   = rule.value.filter_and ? null : rule.value.filter.prefix
+        object_size_greater_than = rule.value.filter_and ? null : rule.value.filter.object_size_greater_than
+        object_size_less_than    = rule.value.filter_and ? null : rule.value.filter.object_size_less_than
+
+        dynamic "tag" {
+          for_each = rule.value.filter_and ? {} : rule.value.filter_tags
+          content {
+            key   = tag.key
+            value = tag.value
+          }
+        }
+
+        dynamic "and" {
+          for_each = rule.value.filter_and ? [rule.value.filter] : []
+          content {
+            prefix                   = and.value.prefix
+            object_size_greater_than = and.value.object_size_greater_than
+            object_size_less_than    = and.value.object_size_less_than
+            tags                     = and.value.tags
+          }
+        }
+      }
+
+      dynamic "expiration" {
+        for_each = rule.value.expiration == null ? [] : [rule.value.expiration]
+        content {
+          days                         = expiration.value.days
+          date                         = expiration.value.date
+          expired_object_delete_marker = expiration.value.expired_object_delete_marker
+        }
+      }
+
+      dynamic "transition" {
+        for_each = rule.value.transitions
+        content {
+          days          = transition.value.days
+          date          = transition.value.date
+          storage_class = transition.value.storage_class
+        }
+      }
+
+      dynamic "noncurrent_version_expiration" {
+        for_each = rule.value.noncurrent_version_expiration == null ? [] : [rule.value.noncurrent_version_expiration]
+        content {
+          noncurrent_days           = noncurrent_version_expiration.value.noncurrent_days
+          newer_noncurrent_versions = noncurrent_version_expiration.value.newer_noncurrent_versions
+        }
+      }
+
+      dynamic "noncurrent_version_transition" {
+        for_each = rule.value.noncurrent_version_transitions
+        content {
+          noncurrent_days           = noncurrent_version_transition.value.noncurrent_days
+          newer_noncurrent_versions = noncurrent_version_transition.value.newer_noncurrent_versions
+          storage_class             = noncurrent_version_transition.value.storage_class
+        }
+      }
+
+      dynamic "abort_incomplete_multipart_upload" {
+        for_each = rule.value.abort_incomplete_multipart_upload_days == null ? [] : [rule.value.abort_incomplete_multipart_upload_days]
+        content {
+          days_after_initiation = abort_incomplete_multipart_upload.value
+        }
+      }
     }
   }
+
+  # AWS recommends applying versioning before lifecycle rules that act on
+  # noncurrent versions.
+  depends_on = [aws_s3_bucket_versioning.osquery-status]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "osquery-status" {
@@ -213,7 +418,8 @@ resource "aws_s3_bucket_policy" "deny_insecure_transport_osquery_status" {
 
 // Customer keys are not supported in our Fleet Terraforms at the moment. We will evaluate the
 // possibility of providing this capability in the future.
-// No versioning on this bucket is by design.
+// Versioning is off by default; set versioning_status on the bucket variable to manage it
+// (required on the source bucket for S3 replication).
 // Bucket logging is not supported in our Fleet Terraforms at the moment. It can be enabled by the
 // organizations deploying Fleet, and we will evaluate the possibility of providing this capability
 // in the future.
@@ -222,16 +428,94 @@ resource "aws_s3_bucket" "audit" { #tfsec:ignore:aws-s3-encryption-customer-key:
   force_destroy = true
 }
 
+resource "aws_s3_bucket_versioning" "audit" {
+  count  = local.s3_buckets.audit.versioning_status == null ? 0 : 1
+  bucket = aws_s3_bucket.audit.id
+  versioning_configuration {
+    status = local.s3_buckets.audit.versioning_status
+  }
+}
+
 resource "aws_s3_bucket_lifecycle_configuration" "audit" {
   bucket = aws_s3_bucket.audit.bucket
-  rule {
-    filter {}
-    status = "Enabled"
-    id     = "expire"
-    expiration {
-      days = var.audit_s3_bucket.expires_days
+
+  dynamic "rule" {
+    for_each = local.s3_lifecycle_rules.audit
+    content {
+      id     = rule.value.id
+      status = rule.value.status
+
+      filter {
+        prefix                   = rule.value.filter_and ? null : rule.value.filter.prefix
+        object_size_greater_than = rule.value.filter_and ? null : rule.value.filter.object_size_greater_than
+        object_size_less_than    = rule.value.filter_and ? null : rule.value.filter.object_size_less_than
+
+        dynamic "tag" {
+          for_each = rule.value.filter_and ? {} : rule.value.filter_tags
+          content {
+            key   = tag.key
+            value = tag.value
+          }
+        }
+
+        dynamic "and" {
+          for_each = rule.value.filter_and ? [rule.value.filter] : []
+          content {
+            prefix                   = and.value.prefix
+            object_size_greater_than = and.value.object_size_greater_than
+            object_size_less_than    = and.value.object_size_less_than
+            tags                     = and.value.tags
+          }
+        }
+      }
+
+      dynamic "expiration" {
+        for_each = rule.value.expiration == null ? [] : [rule.value.expiration]
+        content {
+          days                         = expiration.value.days
+          date                         = expiration.value.date
+          expired_object_delete_marker = expiration.value.expired_object_delete_marker
+        }
+      }
+
+      dynamic "transition" {
+        for_each = rule.value.transitions
+        content {
+          days          = transition.value.days
+          date          = transition.value.date
+          storage_class = transition.value.storage_class
+        }
+      }
+
+      dynamic "noncurrent_version_expiration" {
+        for_each = rule.value.noncurrent_version_expiration == null ? [] : [rule.value.noncurrent_version_expiration]
+        content {
+          noncurrent_days           = noncurrent_version_expiration.value.noncurrent_days
+          newer_noncurrent_versions = noncurrent_version_expiration.value.newer_noncurrent_versions
+        }
+      }
+
+      dynamic "noncurrent_version_transition" {
+        for_each = rule.value.noncurrent_version_transitions
+        content {
+          noncurrent_days           = noncurrent_version_transition.value.noncurrent_days
+          newer_noncurrent_versions = noncurrent_version_transition.value.newer_noncurrent_versions
+          storage_class             = noncurrent_version_transition.value.storage_class
+        }
+      }
+
+      dynamic "abort_incomplete_multipart_upload" {
+        for_each = rule.value.abort_incomplete_multipart_upload_days == null ? [] : [rule.value.abort_incomplete_multipart_upload_days]
+        content {
+          days_after_initiation = abort_incomplete_multipart_upload.value
+        }
+      }
     }
   }
+
+  # AWS recommends applying versioning before lifecycle rules that act on
+  # noncurrent versions.
+  depends_on = [aws_s3_bucket_versioning.audit]
 }
 
 resource "aws_s3_bucket_server_side_encryption_configuration" "audit" {
