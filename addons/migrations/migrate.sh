@@ -128,6 +128,66 @@ function scale_services(){
 	fi
 }
 
+# While the service is scaled down the load balancer has nothing to forward to and serves
+# its own bare 502/503 pages.  A temporary fixed-response rule ahead of the forward rules
+# answers with a "Fleet is updating" page instead.  Opt-in via MAINTENANCE_LISTENER_ARN.
+MAINTENANCE_RULE_ARN=""
+
+function enable_maintenance_page(){
+	local EXISTING
+	if [ -z "${MAINTENANCE_LISTENER_ARN:-}" ]; then
+		return 0
+	fi
+
+	# A previous run that was killed before its cleanup can leave the rule behind.
+	EXISTING="$(aws elbv2 describe-rules --region "${REGION:?}" --listener-arn "${MAINTENANCE_LISTENER_ARN:?}" --query "Rules[?Priority=='${MAINTENANCE_RULE_PRIORITY:?}'].[RuleArn,Actions[0].Type]" --output text)"
+	if [ -n "${EXISTING}" ] && [ "${EXISTING}" != "None" ]; then
+		if [ "$(printf '%s' "${EXISTING}" | awk '{ print $2 }')" != "fixed-response" ]; then
+			echo "ERROR: listener rule priority ${MAINTENANCE_RULE_PRIORITY} is already used by another rule." >&2
+			echo "Set maintenance_page_rule_priority to an unused priority ahead of the forward rules." >&2
+			return 1
+		fi
+		MAINTENANCE_RULE_ARN="$(printf '%s' "${EXISTING}" | awk '{ print $1 }')"
+		echo "Reusing maintenance page rule left by a previous run: ${MAINTENANCE_RULE_ARN}" >&2
+		return 0
+	fi
+
+	MAINTENANCE_RULE_ARN="$(aws elbv2 create-rule --region "${REGION:?}" --listener-arn "${MAINTENANCE_LISTENER_ARN:?}" --priority "${MAINTENANCE_RULE_PRIORITY:?}" --conditions "${MAINTENANCE_CONDITIONS:?}" --actions "${MAINTENANCE_ACTIONS:?}" --query 'Rules[0].RuleArn' --output text)"
+	echo "Maintenance page enabled: ${MAINTENANCE_RULE_ARN}" >&2
+}
+
+# Runs from the EXIT trap, so it must not fail the script or change its exit code.
+function disable_maintenance_page(){
+	if [ -z "${MAINTENANCE_RULE_ARN}" ]; then
+		return 0
+	fi
+	if aws elbv2 delete-rule --region "${REGION:?}" --rule-arn "${MAINTENANCE_RULE_ARN}" >&2; then
+		echo "Maintenance page disabled." >&2
+	else
+		echo "WARNING: could not remove the maintenance page rule; Fleet stays hidden behind it until it is deleted:" >&2
+		echo "  aws elbv2 delete-rule --region ${REGION} --rule-arn ${MAINTENANCE_RULE_ARN}" >&2
+	fi
+	MAINTENANCE_RULE_ARN=""
+}
+
+# "services-stable" only means the tasks are running.  Until they pass the target group's
+# health checks the load balancer still answers 502, so keep the page up until then.
+function wait_for_targets_healthy(){
+	local SERVICE_NAME TARGET_GROUP_ARNS TARGET_GROUP_ARN
+	SERVICE_NAME="${1:?}"
+	if [ -z "${MAINTENANCE_RULE_ARN}" ]; then
+		return 0
+	fi
+	TARGET_GROUP_ARNS="$(aws ecs describe-services --region "${REGION:?}" --cluster "${ECS_CLUSTER:?}" --services "${SERVICE_NAME:?}" --query 'services[0].loadBalancers[].targetGroupArn' --output text)" || TARGET_GROUP_ARNS=""
+	for TARGET_GROUP_ARN in ${TARGET_GROUP_ARNS}; do
+		if [ "${TARGET_GROUP_ARN}" = "None" ]; then
+			continue
+		fi
+		echo "Waiting for targets to become healthy in ${TARGET_GROUP_ARN}" >&2
+		aws elbv2 wait target-in-service --region "${REGION:?}" --target-group-arn "${TARGET_GROUP_ARN}" || echo "WARNING: targets in ${TARGET_GROUP_ARN} did not become healthy in time; removing the maintenance page anyway." >&2
+	done
+}
+
 for ARGUMENT in "$@"
 do
    KEY=$(echo $ARGUMENT | cut -f1 -d=)
@@ -150,6 +210,9 @@ if [ -n "${ASSUME_ROLE_ARN:-}" ]; then
   )"
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 fi
+
+trap disable_maintenance_page EXIT
+enable_maintenance_page
 
 scale_services down "${ECS_SERVICE:?}" true "${DESIRED_COUNT}"
 
@@ -206,6 +269,8 @@ if [ "${TASK_EXIT_CODE}" -ne 0 ]; then
 fi
 
 scale_services up "${ECS_SERVICE:?}" true "${DESIRED_COUNT}"
+wait_for_targets_healthy "${ECS_SERVICE:?}"
+disable_maintenance_page
 
 if [ -n "${VULN_SERVICE}" ]; then
   scale_services up "${VULN_SERVICE:?}"
