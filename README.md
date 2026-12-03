@@ -110,34 +110,11 @@ vpc = {
 
 # S3 Gateway Endpoint
 
-The root module creates an S3 gateway VPC endpoint by default and attaches it to the private subnet route tables. AWS adds a route for the regional S3 prefix list to each of those route tables. That route is more specific than the `0.0.0.0/0` NAT route, so S3 traffic from the private subnets (Fleet's software installer and carve buckets, and image layers from ECR) no longer goes through the NAT gateway and is no longer billed for NAT data processing. Gateway endpoints have no charge of their own.
-
-Clients keep using the normal regional S3 DNS names, and those names still resolve to S3's public IP addresses. Only the route to those addresses changes. Buckets in other regions are not covered and still go through the NAT gateway.
-
-To opt out, set:
-
-```hcl
-vpc = {
-  enable_s3_gateway_endpoint = false
-}
-```
-
-## Upgrade impact
-
-Upgrading an existing deployment to a version with this endpoint has these effects:
-
-* **One-time S3 connection reset.** Adding the endpoint routes changes the network path, and AWS drops TCP connections to S3 that are open from the private subnets at that moment. Those connections are not resumed. New requests use the endpoint right away, but S3 requests in flight during the apply, such as a large software installer upload or a carve upload, can fail and need to be retried. Apply during a low-traffic window. Removing the endpoint later (`enable_s3_gateway_endpoint = false`) causes the same one-time reset.
-* **S3 sees private source IPs.** Requests through the endpoint reach S3 from the tasks' private VPC addresses, not from the NAT gateway's Elastic IP. Bucket policies or IAM policies that allow access with `aws:SourceIp` on the NAT Elastic IP will start denying these requests. Use `aws:SourceVpce` (the `s3_gateway_endpoint.id` output), `aws:SourceVpc`, or `aws:VpcSourceIp` instead.
-* **Existing S3 gateway endpoints.** A route table can have only one S3 endpoint route. If an S3 gateway endpoint created outside this module is already associated with the private route tables, the apply fails. In most cases, set `enable_s3_gateway_endpoint = false` and keep the existing endpoint. Always do this when the existing endpoint is also associated with other route tables or has a custom endpoint policy: deleting it removes the S3 routes from every route table it serves, this module restores them only on its own private route tables, and subnets without a NAT route can lose S3 access entirely. The endpoint this module creates uses the default full-access endpoint policy. To move to the module-managed endpoint on purpose, first review the existing endpoint's policy, then remove only the module's private route tables from that endpoint through whatever manages it, leaving its other route tables attached, and then apply. Moving the route tables causes the connection reset described above.
-* **Restricted egress rules.** Security groups and network ACLs still apply to S3 traffic through the endpoint. The module's default security group and network ACL rules allow it. If you have tightened security group egress, allow TCP 443 to the S3 prefix list (`s3_gateway_endpoint.prefix_list_id`). Network ACLs can't reference prefix lists and are stateless. If you use restrictive network ACLs, allow outbound TCP 443 to the regional S3 CIDR ranges in that prefix list, and inbound TCP ephemeral ports (1024-65535) from the same ranges for return traffic.
-
-## DNS settings
-
-The endpoint works with the module's default `enable_dns_hostnames = false`. A gateway endpoint selects traffic by destination IP through the route table, and resolving S3's public DNS names needs only `enable_dns_support`, which defaults to `true`. AWS documentation for S3 gateway endpoints says to enable both DNS attributes when using the Amazon DNS server. AWS enforces that only for gateway endpoints with a non-default DNS record IP type, which this module does not set. Set `enable_dns_hostnames = true` if you add an S3 interface endpoint with private DNS, a private hosted zone, or another feature that requires it.
+The root module adds a free S3 gateway endpoint to the private route tables by default, which resets open S3 connections once on the first apply and makes S3 see private VPC source IPs instead of the NAT IP. Opt out with `vpc = { enable_s3_gateway_endpoint = false }`; see [Gateway endpoints for Amazon S3](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html) for details.
 
 # Migration Notes
 
-* Existing environments remain unchanged unless you opt into new KMS or Database Insights settings. The S3 gateway endpoint is the exception: it is enabled by default. See [S3 Gateway Endpoint](#s3-gateway-endpoint) for its one-time upgrade impact.
+* Existing environments remain unchanged unless you opt into new KMS or Database Insights settings. The S3 gateway endpoint is the exception: it is enabled by default. See [S3 Gateway Endpoint](#s3-gateway-endpoint).
 * For provided CMKs, ensure the key policy already allows the relevant AWS service.
 * Enabling KMS on existing CloudWatch log groups may require old log streams to be purged so all retained data is under the new key.
 
