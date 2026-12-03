@@ -49,7 +49,7 @@ The example below replicates the osquery results bucket to a bucket in another R
 
 ```hcl
 module "firehose-logging" {
-  source = "github.com/fleetdm/fleet-terraform//addons/logging-destination-firehose?depth=1&ref=<version>"
+  source = "github.com/fleetdm/fleet-terraform//addons/logging-destination-firehose?depth=1&ref=tf-mod-addon-logging-destination-firehose-v1.5.0"
 
   s3_kms_encryption_enabled = local.use_customer_managed_s3_key
 
