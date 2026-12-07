@@ -1,7 +1,10 @@
 data "aws_region" "current" {}
 
 locals {
-  maintenance_page_html = trimspace(file("${path.module}/maintenance.html"))
+  # null and "" both disable the maintenance page.
+  maintenance_page_listener_arn = var.maintenance_page_listener_arn == null ? "" : var.maintenance_page_listener_arn
+
+  maintenance_page_html = var.maintenance_page_html != null ? var.maintenance_page_html : trimspace(file("${path.module}/maintenance.html"))
   maintenance_page_conditions = length(var.maintenance_page_host_headers) > 0 ? jsonencode([
     { Field = "host-header", HostHeaderConfig = { Values = var.maintenance_page_host_headers } }
     ]) : jsonencode([
@@ -17,8 +20,8 @@ resource "null_resource" "main" {
   lifecycle {
     precondition {
       # Hard limit on the body of an ALB fixed-response action.
-      condition     = length(local.maintenance_page_html) <= 1024
-      error_message = "maintenance.html must be 1024 characters or fewer."
+      condition     = local.maintenance_page_listener_arn == "" || length(local.maintenance_page_html) <= 1024
+      error_message = "The maintenance page HTML must be 1024 characters or fewer."
     }
   }
 
@@ -28,10 +31,11 @@ resource "null_resource" "main" {
     # Passed through the environment because the JSON and HTML contain spaces and quotes
     # that would not survive the KEY=VALUE arguments above.
     environment = {
-      MAINTENANCE_LISTENER_ARN  = var.maintenance_page_listener_arn
+      MAINTENANCE_LISTENER_ARN  = local.maintenance_page_listener_arn
       MAINTENANCE_RULE_PRIORITY = var.maintenance_page_rule_priority
       MAINTENANCE_CONDITIONS    = local.maintenance_page_conditions
-      MAINTENANCE_ACTIONS = jsonencode([{
+      # The page HTML is not passed when the maintenance page is disabled.
+      MAINTENANCE_ACTIONS = local.maintenance_page_listener_arn == "" ? "" : jsonencode([{
         Type = "fixed-response"
         FixedResponseConfig = {
           StatusCode  = "503"
@@ -39,6 +43,25 @@ resource "null_resource" "main" {
           MessageBody = local.maintenance_page_html
         }
       }])
+    }
+  }
+}
+
+# Removes the maintenance page rule after each migration run.  Kept apart from null_resource.main
+# so a failed removal fails the apply without marking the migrations to run again: the next
+# apply re-runs only this.  Always created, because count cannot depend on a listener ARN that
+# is unknown until apply; it does nothing when the maintenance page is disabled.
+resource "null_resource" "maintenance_page_cleanup" {
+  triggers = {
+    migration_run = null_resource.main.id
+  }
+
+  provisioner "local-exec" {
+    command = local.maintenance_page_listener_arn == "" ? ":" : "/bin/bash ${path.module}/remove-maintenance-page.sh '${local.maintenance_page_listener_arn}' '${var.ecs_cluster}' '${var.ecs_service}' '${var.maintenance_page_rule_priority}'"
+
+    environment = {
+      ASSUME_ROLE_ARN          = var.assume_role_arn
+      ASSUME_ROLE_SESSION_NAME = var.assume_role_session_name
     }
   }
 }

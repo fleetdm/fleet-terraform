@@ -45,6 +45,7 @@ module "fleet_migration" {
   # maintenance_page_listener_arn  = "arn:aws:elasticloadbalancing:us-west-2:123456789012:listener/app/my-fleet/abc/def"
   # maintenance_page_host_headers  = ["fleet.example.com"]
   # maintenance_page_rule_priority = 50
+  # maintenance_page_html          = file("my-maintenance.html") # Defaults to the bundled maintenance.html
 
   # Ensure this module depends on the resource that creates/updates the task definition revision
   # For example:
@@ -61,18 +62,21 @@ module "fleet_migration" {
 
 ## Maintenance page
 
-While the Fleet service is scaled down, the load balancer has nothing to forward to and answers browsers with its own bare "502 Bad Gateway" or "503 Service Temporarily Unavailable" page. Setting `maintenance_page_listener_arn` to the load balancer's HTTPS listener replaces that with a branded "Fleet is updating" page for the duration of the migration.
+While the Fleet service is scaled down, the load balancer has nothing to forward to and answers browsers with its own bare "502 Bad Gateway" or "503 Service Temporarily Unavailable" page. Setting `maintenance_page_listener_arn` to the load balancer's HTTPS listener replaces that with a branded "Fleet is updating" page for the duration of the migration. Leaving it unset, null, or empty disables the page.
 
-*   Before scaling down, `migrate.sh` adds a temporary fixed-response rule (HTTP 503, `text/html`) to the listener. It removes the rule once the scaled-up tasks pass the target group's health checks, and also if the script fails.
-*   The rule is created with the AWS CLI rather than Terraform, so it never appears in state or in a plan.
-*   `maintenance_page_rule_priority` must be unused and lower than the priority of the rules that forward to Fleet. The script refuses to run if another rule already holds that priority.
+*   Before scaling down, `migrate.sh` adds a temporary fixed-response rule (HTTP 503, `text/html`) to the listener, and finishes once the scaled-up tasks pass the target group's health checks. A separate `null_resource` then removes the rule with `remove-maintenance-page.sh`.
+*   If the removal fails, the apply fails and only that cleanup runs again on the next apply; the migrations do not. If the migration itself fails, the page stays up until the next successful apply or a manual removal.
+*   The cleanup uses the current `maintenance_page_listener_arn`, `maintenance_page_rule_priority`, `ecs_cluster`, and `ecs_service`. Finish a failed cleanup before changing any of them, or before disabling the page; otherwise the retry looks in the wrong place, reports success, and leaves the old rule up. In that case, remove it by hand with the old values.
+*   The rule is created with the AWS CLI rather than Terraform, so it never appears in state or in a plan. It is tagged `fleet-terraform:managed-by=<ecs_cluster>/<ecs_service>`, identifying the deployment that owns it.
+*   `maintenance_page_rule_priority` must be unused by anything else and lower than the priority of the rules that forward to Fleet. If this deployment's own tagged rule already holds that priority (left by an interrupted run), the script reuses it on the next apply. After an interrupted run, verify in ECS that the previous one-off migration task is no longer running before retrying. The rule tag identifies the deployment, not the task's status. It refuses to run if any other rule holds that priority.
 *   API clients and agents still receive a 503 during the window, as they do without the page.
-*   The page is `maintenance.html`. A load balancer fixed response is limited to 1,024 characters, so the page loads its illustration and font from external URLs and falls back to plain text if they are unreachable.
+*   The page is `maintenance.html` unless `maintenance_page_html` is set. A load balancer fixed response is limited to 1,024 characters, so the bundled page loads its illustration and font from external URLs and falls back to plain text if they are unreachable.
+*   To remove the rule by hand, run `bash remove-maintenance-page.sh <listener-arn> <ecs-cluster> <ecs-service> [priority, default 50]` with the same AWS CLI credentials. Set `ASSUME_ROLE_ARN` (and optionally `ASSUME_ROLE_SESSION_NAME`) to assume a role first, as the module does with `assume_role_arn`. It deletes the rule at that priority only if its tag names that cluster and service, and succeeds if there is nothing to remove.
 
 ## Prerequisites
 
 *   **`bash` shell:** Must be available in the environment where Terraform is executed.
-*   **AWS CLI:** Must be installed and configured with credentials in the environment where Terraform is executed. The credentials need permissions to perform ECS actions (DescribeServices, UpdateService, RunTask, ListTasks, DescribeTasks), Elastic Load Balancing actions when the maintenance page is enabled (DescribeRules, CreateRule, DeleteRule, DescribeTargetHealth), and potentially STS AssumeRole if `assume_role_arn` is provided.
+*   **AWS CLI:** Must be installed and configured with credentials in the environment where Terraform is executed. The credentials need permissions to perform ECS actions (DescribeServices, UpdateService, RunTask, ListTasks, DescribeTasks), Elastic Load Balancing actions when the maintenance page is enabled (DescribeRules, DescribeTags, CreateRule, AddTags, DeleteRule, DescribeTargetHealth), and potentially STS AssumeRole if `assume_role_arn` is provided.
 *   **`migrate.sh` script:** A script named `migrate.sh` *must* exist within this module's directory (`path.module`). This script contains the actual logic for scaling services and running the migration task. **This module only triggers the script; it does not contain the migration logic itself.**
 *   **Existing Resources:** The specified ECS Cluster, Service, Task Definition (base ARN), Subnets, and Security Groups must exist.
 
@@ -84,14 +88,18 @@ While the Fleet service is scaled down, the load balancer has nothing to forward
 
 ## Requirements
 
-No requirements.
+| Name | Version |
+| ---- | ------- |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.2.0 |
+| <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.0.0 |
+| <a name="requirement_null"></a> [null](#requirement\_null) | >= 2.1.0 |
 
 ## Providers
 
 | Name | Version |
-|------|---------|
-| <a name="provider_aws"></a> [aws](#provider\_aws) | n/a |
-| <a name="provider_null"></a> [null](#provider\_null) | n/a |
+| ---- | ------- |
+| <a name="provider_aws"></a> [aws](#provider\_aws) | >= 6.0.0 |
+| <a name="provider_null"></a> [null](#provider\_null) | >= 2.1.0 |
 
 ## Modules
 
@@ -100,22 +108,24 @@ No modules.
 ## Resources
 
 | Name | Type |
-|------|------|
+| ---- | ---- |
 | [null_resource.main](https://registry.terraform.io/providers/hashicorp/null/latest/docs/resources/resource) | resource |
+| [null_resource.maintenance_page_cleanup](https://registry.terraform.io/providers/hashicorp/null/latest/docs/resources/resource) | resource |
 | [aws_region.current](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/region) | data source |
 
 ## Inputs
 
 | Name | Description | Type | Default | Required |
-|------|-------------|------|---------|:--------:|
+| ---- | ----------- | ---- | ------- | :------: |
 | <a name="input_assume_role_arn"></a> [assume\_role\_arn](#input\_assume\_role\_arn) | ARN of the IAM role to assume for ECS permissions | `string` | `""` | no |
 | <a name="input_assume_role_session_name"></a> [assume\_role\_session\_name](#input\_assume\_role\_session\_name) | Session name to use when assuming the IAM role | `string` | `""` | no |
 | <a name="input_desired_count"></a> [desired\_count](#input\_desired\_count) | n/a | `number` | n/a | yes |
 | <a name="input_ecs_cluster"></a> [ecs\_cluster](#input\_ecs\_cluster) | n/a | `string` | n/a | yes |
 | <a name="input_ecs_service"></a> [ecs\_service](#input\_ecs\_service) | n/a | `string` | n/a | yes |
 | <a name="input_maintenance_page_host_headers"></a> [maintenance\_page\_host\_headers](#input\_maintenance\_page\_host\_headers) | Host headers the maintenance page rule matches, e.g. ["fleet.example.com"]. Leave empty to match every request on the listener. | `list(string)` | `[]` | no |
-| <a name="input_maintenance_page_listener_arn"></a> [maintenance\_page\_listener\_arn](#input\_maintenance\_page\_listener\_arn) | ARN of the load balancer's HTTPS listener. When set, a temporary rule on this listener answers requests with a "Fleet is updating" page (HTTP 503) while the service is scaled down for migrations, instead of the load balancer's default 502/503 pages. Leave empty to disable. | `string` | `""` | no |
-| <a name="input_maintenance_page_rule_priority"></a> [maintenance\_page\_rule\_priority](#input\_maintenance\_page\_rule\_priority) | Priority of the temporary maintenance page rule. Must be unused and lower (evaluated earlier) than the listener rules that forward to Fleet. | `number` | `50` | no |
+| <a name="input_maintenance_page_html"></a> [maintenance\_page\_html](#input\_maintenance\_page\_html) | HTML body of the maintenance page. Leave null to use the bundled maintenance.html. Limited to 1024 characters. | `string` | `null` | no |
+| <a name="input_maintenance_page_listener_arn"></a> [maintenance\_page\_listener\_arn](#input\_maintenance\_page\_listener\_arn) | ARN of the load balancer's HTTPS listener. When set, a temporary rule on this listener answers requests with a "Fleet is updating" page (HTTP 503) while the service is scaled down for migrations, instead of the load balancer's default 502/503 pages. Leave unset, null, or empty to disable. | `string` | `""` | no |
+| <a name="input_maintenance_page_rule_priority"></a> [maintenance\_page\_rule\_priority](#input\_maintenance\_page\_rule\_priority) | Priority of the temporary maintenance page rule. Must be unused by anything else and lower (evaluated earlier) than the listener rules that forward to Fleet. | `number` | `50` | no |
 | <a name="input_max_capacity"></a> [max\_capacity](#input\_max\_capacity) | n/a | `number` | n/a | yes |
 | <a name="input_min_capacity"></a> [min\_capacity](#input\_min\_capacity) | n/a | `number` | n/a | yes |
 | <a name="input_scale_down_timeout_seconds"></a> [scale\_down\_timeout\_seconds](#input\_scale\_down\_timeout\_seconds) | Maximum time in seconds to wait for a scaled-down ECS service's tasks to stop before migrations run. Default 900 (15 min), which covers the load balancer's default 300s deregistration delay. | `number` | `900` | no |
