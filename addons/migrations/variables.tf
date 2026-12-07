@@ -69,3 +69,27 @@ variable "scale_down_timeout_seconds" {
   type        = number
   default     = 900
 }
+
+variable "maintenance_page_listener_arn" {
+  description = "ARN of the load balancer's HTTPS listener. When set, a temporary rule on this listener answers requests with a \"Fleet is updating\" page (HTTP 503) while the service is scaled down for migrations, instead of the load balancer's default 502/503 pages. Leave unset, null, or empty to disable."
+  type        = string
+  default     = ""
+}
+
+variable "maintenance_page_host_headers" {
+  description = "Host headers the maintenance page rule matches, e.g. [\"fleet.example.com\"]. Leave empty to match every request on the listener."
+  type        = list(string)
+  default     = []
+}
+
+variable "maintenance_page_rule_priority" {
+  description = "Priority of the temporary maintenance page rule. Must be unused by anything else and lower (evaluated earlier) than the listener rules that forward to Fleet."
+  type        = number
+  default     = 50
+}
+
+variable "maintenance_page_html" {
+  description = "HTML body of the maintenance page. Leave null to use the bundled maintenance.html. Limited to 1024 characters."
+  type        = string
+  default     = null
+}

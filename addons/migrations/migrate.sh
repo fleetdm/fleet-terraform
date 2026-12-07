@@ -128,6 +128,59 @@ function scale_services(){
 	fi
 }
 
+# While the service is scaled down the load balancer has nothing to forward to and serves
+# its own bare 502/503 pages.  A temporary fixed-response rule ahead of the forward rules
+# answers with a "Fleet is updating" page instead.  Opt-in via MAINTENANCE_LISTENER_ARN.
+MAINTENANCE_RULE_ARN=""
+
+# The rule is tagged with the deployment that owns it, <ecs_cluster>/<ecs_service>, which is
+# unique even when deployments share a listener.  Must match remove-maintenance-page.sh.
+MAINTENANCE_TAG_KEY="fleet-terraform:managed-by"
+
+function enable_maintenance_page(){
+	local OWNER EXISTING_ARN EXISTING_TAG
+	if [ -z "${MAINTENANCE_LISTENER_ARN:-}" ]; then
+		return 0
+	fi
+	# Names, not ARNs, so the value is the same whichever form was passed in.
+	OWNER="${ECS_CLUSTER##*/}/${ECS_SERVICE##*/}"
+
+	EXISTING_ARN="$(aws elbv2 describe-rules --region "${REGION:?}" --listener-arn "${MAINTENANCE_LISTENER_ARN:?}" --query "Rules[?Priority=='${MAINTENANCE_RULE_PRIORITY:?}'].RuleArn" --output text)"
+	if [ -n "${EXISTING_ARN}" ] && [ "${EXISTING_ARN}" != "None" ]; then
+		# Reuse this deployment's own rule, left by a run that was killed before its cleanup.
+		EXISTING_TAG="$(aws elbv2 describe-tags --region "${REGION:?}" --resource-arns "${EXISTING_ARN}" --query "TagDescriptions[0].Tags[?Key=='${MAINTENANCE_TAG_KEY}'].Value | [0]" --output text)"
+		if [ "${EXISTING_TAG}" != "${OWNER}" ]; then
+			echo "ERROR: listener rule priority ${MAINTENANCE_RULE_PRIORITY} is already used by another rule." >&2
+			echo "Set maintenance_page_rule_priority to an unused priority ahead of the forward rules." >&2
+			return 1
+		fi
+		MAINTENANCE_RULE_ARN="${EXISTING_ARN}"
+		echo "Reusing maintenance page rule left by a previous run: ${MAINTENANCE_RULE_ARN}" >&2
+		return 0
+	fi
+
+	MAINTENANCE_RULE_ARN="$(aws elbv2 create-rule --region "${REGION:?}" --listener-arn "${MAINTENANCE_LISTENER_ARN:?}" --priority "${MAINTENANCE_RULE_PRIORITY:?}" --conditions "${MAINTENANCE_CONDITIONS:?}" --actions "${MAINTENANCE_ACTIONS:?}" --tags "[{\"Key\":\"${MAINTENANCE_TAG_KEY}\",\"Value\":\"${OWNER}\"}]" --query 'Rules[0].RuleArn' --output text)"
+	echo "Maintenance page enabled: ${MAINTENANCE_RULE_ARN}" >&2
+}
+
+# "services-stable" only means the tasks are running.  Until they pass the target group's
+# health checks the load balancer still answers 502, so keep the page up until then.
+function wait_for_targets_healthy(){
+	local SERVICE_NAME TARGET_GROUP_ARNS TARGET_GROUP_ARN
+	SERVICE_NAME="${1:?}"
+	if [ -z "${MAINTENANCE_RULE_ARN}" ]; then
+		return 0
+	fi
+	TARGET_GROUP_ARNS="$(aws ecs describe-services --region "${REGION:?}" --cluster "${ECS_CLUSTER:?}" --services "${SERVICE_NAME:?}" --query 'services[0].loadBalancers[].targetGroupArn' --output text)" || TARGET_GROUP_ARNS=""
+	for TARGET_GROUP_ARN in ${TARGET_GROUP_ARNS}; do
+		if [ "${TARGET_GROUP_ARN}" = "None" ]; then
+			continue
+		fi
+		echo "Waiting for targets to become healthy in ${TARGET_GROUP_ARN}" >&2
+		aws elbv2 wait target-in-service --region "${REGION:?}" --target-group-arn "${TARGET_GROUP_ARN}" || echo "WARNING: targets in ${TARGET_GROUP_ARN} did not become healthy in time; removing the maintenance page anyway." >&2
+	done
+}
+
 for ARGUMENT in "$@"
 do
    KEY=$(echo $ARGUMENT | cut -f1 -d=)
@@ -150,6 +203,8 @@ if [ -n "${ASSUME_ROLE_ARN:-}" ]; then
   )"
   export AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
 fi
+
+enable_maintenance_page
 
 scale_services down "${ECS_SERVICE:?}" true "${DESIRED_COUNT}"
 
@@ -206,6 +261,7 @@ if [ "${TASK_EXIT_CODE}" -ne 0 ]; then
 fi
 
 scale_services up "${ECS_SERVICE:?}" true "${DESIRED_COUNT}"
+wait_for_targets_healthy "${ECS_SERVICE:?}"
 
 if [ -n "${VULN_SERVICE}" ]; then
   scale_services up "${VULN_SERVICE:?}"
