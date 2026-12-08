@@ -781,7 +781,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "software_installers" {
   rule {
     id = "expire-noncurrent-versions"
     noncurrent_version_expiration {
-      noncurrent_days = 30
+      noncurrent_days = var.fleet_config.software_installers.noncurrent_version_expiration_days
+    }
+    # Removes delete markers left behind once their last noncurrent version expires
+    expiration {
+      expired_object_delete_marker = true
     }
     status = "Enabled"
     filter {}
