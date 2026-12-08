@@ -17,7 +17,7 @@ provider "aws" {
 }
 
 locals {
-  fleet_image = "fleetdm/fleet:v4.95.0"
+  fleet_image = "fleetdm/fleet:v5.0.0"
   domain_name = "example.com"
 }
 
