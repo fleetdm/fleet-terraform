@@ -1,7 +1,8 @@
 data "aws_region" "current" {}
 
 resource "aws_cloudwatch_log_group" "saml_auth_proxy" {
-  name = "${var.customer_prefix}-saml-auth-proxy"
+  name              = "${var.customer_prefix}-saml-auth-proxy"
+  retention_in_days = var.log_retention_in_days
 }
 
 data "aws_iam_policy_document" "saml_auth_proxy" {
