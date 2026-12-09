@@ -1,6 +1,6 @@
 module github.com/fleetdm/fleet/terraform/addons/byo-cloudwatch-log-sharing/pubsub-bridge/lambda
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cloud.google.com/go/pubsub/v2 v2.3.0
