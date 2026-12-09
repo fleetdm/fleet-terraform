@@ -93,7 +93,7 @@ variable "rds_config" {
       }
     })
     cloudwatch_log_group = optional(object({
-      retention_in_days = optional(number, null)
+      retention_in_days = optional(number, 365)
       skip_destroy      = optional(bool, false)
       kms = optional(object({
         cmk_enabled        = optional(bool, false)
@@ -107,7 +107,7 @@ variable "rds_config" {
         extra_kms_policies = []
       })
       }), {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -169,7 +169,7 @@ variable "rds_config" {
       }
     }
     cloudwatch_log_group = {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -286,7 +286,7 @@ variable "rds_configs" {
       }
     })
     cloudwatch_log_group = optional(object({
-      retention_in_days = optional(number, null)
+      retention_in_days = optional(number, 365)
       skip_destroy      = optional(bool, false)
       kms = optional(object({
         cmk_enabled        = optional(bool, false)
@@ -300,7 +300,7 @@ variable "rds_configs" {
         extra_kms_policies = []
       })
       }), {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -403,7 +403,7 @@ variable "redis_config" {
       value = string
     })), [])
     cloudwatch_log_group = optional(object({
-      retention_in_days = optional(number, null)
+      retention_in_days = optional(number, 365)
       skip_destroy      = optional(bool, false)
       kms = optional(object({
         cmk_enabled        = optional(bool, false)
@@ -417,7 +417,7 @@ variable "redis_config" {
         extra_kms_policies = []
       })
       }), {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -454,7 +454,7 @@ variable "redis_config" {
     transit_encryption_enabled = true
     parameter                  = []
     cloudwatch_log_group = {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -504,7 +504,7 @@ variable "redis_configs" {
       value = string
     })), [])
     cloudwatch_log_group = optional(object({
-      retention_in_days = optional(number, null)
+      retention_in_days = optional(number, 365)
       skip_destroy      = optional(bool, false)
       kms = optional(object({
         cmk_enabled        = optional(bool, false)
@@ -518,7 +518,7 @@ variable "redis_configs" {
         extra_kms_policies = []
       })
       }), {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false

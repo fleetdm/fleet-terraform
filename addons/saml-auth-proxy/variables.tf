@@ -74,3 +74,8 @@ variable "vpc_id" {
   type     = string
   nullable = false
 }
+
+variable "log_retention_in_days" {
+  type    = number
+  default = 365
+}
