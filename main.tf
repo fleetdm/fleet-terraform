@@ -160,6 +160,12 @@ module "vpc" {
   create_flow_log_cloudwatch_log_group            = var.vpc.create_flow_log_cloudwatch_log_group
   create_flow_log_cloudwatch_iam_role             = var.vpc.create_flow_log_cloudwatch_iam_role
   flow_log_max_aggregation_interval               = var.vpc.flow_log_max_aggregation_interval
+  flow_log_destination_type                       = var.vpc.flow_log_destination_type
+  flow_log_destination_arn                        = var.vpc.flow_log_destination_arn
+  flow_log_traffic_type                           = var.vpc.flow_log_traffic_type
+  flow_log_file_format                            = var.vpc.flow_log_file_format
+  flow_log_hive_compatible_partitions             = var.vpc.flow_log_hive_compatible_partitions
+  flow_log_per_hour_partition                     = var.vpc.flow_log_per_hour_partition
   flow_log_cloudwatch_log_group_name_prefix       = var.vpc.flow_log_cloudwatch_log_group_name_prefix
   flow_log_cloudwatch_log_group_name_suffix       = var.vpc.flow_log_cloudwatch_log_group_name_suffix
   flow_log_cloudwatch_log_group_retention_in_days = var.vpc.flow_log_cloudwatch_log_group_retention_in_days
