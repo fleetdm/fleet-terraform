@@ -23,6 +23,12 @@ variable "vpc" {
     create_flow_log_cloudwatch_log_group            = optional(bool, false)
     create_flow_log_cloudwatch_iam_role             = optional(bool, false)
     flow_log_max_aggregation_interval               = optional(number, 600)
+    flow_log_destination_type                       = optional(string, "cloud-watch-logs")
+    flow_log_destination_arn                        = optional(string, "")
+    flow_log_traffic_type                           = optional(string, "ALL")
+    flow_log_file_format                            = optional(string, null)
+    flow_log_hive_compatible_partitions             = optional(bool, false)
+    flow_log_per_hour_partition                     = optional(bool, false)
     flow_log_cloudwatch_log_group_name_prefix       = optional(string, "/aws/vpc-flow-log/")
     flow_log_cloudwatch_log_group_name_suffix       = optional(string, "")
     flow_log_cloudwatch_log_group_retention_in_days = optional(number, 365)
@@ -99,6 +105,12 @@ variable "vpc" {
     create_flow_log_cloudwatch_log_group            = false
     create_flow_log_cloudwatch_iam_role             = false
     flow_log_max_aggregation_interval               = 600
+    flow_log_destination_type                       = "cloud-watch-logs"
+    flow_log_destination_arn                        = ""
+    flow_log_traffic_type                           = "ALL"
+    flow_log_file_format                            = null
+    flow_log_hive_compatible_partitions             = false
+    flow_log_per_hour_partition                     = false
     flow_log_cloudwatch_log_group_name_prefix       = "/aws/vpc-flow-log/"
     flow_log_cloudwatch_log_group_name_suffix       = ""
     flow_log_cloudwatch_log_group_retention_in_days = 365
