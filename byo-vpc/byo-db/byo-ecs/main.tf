@@ -328,6 +328,9 @@ resource "aws_ecs_task_definition" "backend" {
         },
         var.fleet_config.command != null ? {
           command = var.fleet_config.command
+        } : {},
+        var.fleet_config.linux_parameters != null ? {
+          linuxParameters = var.fleet_config.linux_parameters
         } : {}
       )
   ], var.fleet_config.sidecars))

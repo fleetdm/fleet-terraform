@@ -161,6 +161,7 @@ variable "fleet_config" {
     cpu                          = optional(number, 512)
     pid_mode                     = optional(string, null)
     command                      = optional(list(string), null)
+    linux_parameters             = optional(any, null)
     private_key_delivery_method  = optional(string, "ecs")
     image                        = optional(string, "fleetdm/fleet:v5.0.0")
     family                       = optional(string, "fleet")
@@ -363,6 +364,7 @@ variable "fleet_config" {
     cpu                          = 512
     pid_mode                     = null
     command                      = null
+    linux_parameters             = null
     private_key_delivery_method  = "ecs"
     image                        = "fleetdm/fleet:v5.0.0"
     family                       = "fleet"
