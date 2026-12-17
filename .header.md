@@ -37,24 +37,6 @@ active_redis_config_name = "current"
 
 Each entry is an independent replication group that starts empty. Nothing is copied or synchronized between entries. See [Redis Blue-Green Cutovers](./byo-vpc/README.md#redis-blue-green-cutovers) in the `byo-vpc` documentation for the complete migration, cutover, rollback, and cleanup workflow.
 
-# Redis Multi-AZ
-
-Multi-AZ is strictly opt-in. In `redis_config` and `redis_configs`, both `multi_az_enabled` and `automatic_failover_enabled` default to `false`, and nothing turns on automatically because of `cluster_size`. An environment that upgrades this module without setting either flag sees no plan change to its replication group.
-
-When you set `multi_az_enabled = true`, set `automatic_failover_enabled = true` and `cluster_size >= 2` in the same entry, or validation fails:
-
-```hcl
-redis_configs = {
-  current = {
-    cluster_size               = 2
-    automatic_failover_enabled = true
-    multi_az_enabled           = true
-  }
-}
-```
-
-A 2-node cluster (primary plus one replica) is enough. ElastiCache decides failover itself, so there is no Sentinel-style quorum that would require a third node. Expect a few seconds of write interruption when a failover happens. AOF persistence is not a conflict on Redis 7.x: ElastiCache dropped `appendonly` after Redis 2.8.22, and this module does not set it.
-
 # AWS GovCloud Compatibility
 
 The root module, `byo-vpc`, its nested AWS modules, and non-CloudFront addons are intended to remain partition-aware so they can be used in AWS GovCloud (US) where the underlying AWS service is available.
@@ -107,14 +89,6 @@ This module also exposes Aurora MySQL backtracking through `rds_config.backtrack
 * Set it to a value between `0` and `259200` seconds.
 * Set `0` to disable backtracking explicitly.
 * Leave it `null` to keep the default upstream behavior.
-
-# Aurora Storage Type (I/O-Optimized)
-
-This module also exposes the Aurora cluster storage type through `rds_config.storage_type` (and each `rds_configs` entry). Valid values are `null` (the default), `"aurora"` (Aurora Standard), and `"aurora-iopt1"` (Aurora I/O-Optimized).
-
-* Leave it `null` and Terraform leaves the cluster's current storage type unmanaged, so existing clusters plan with no diff.
-* Per the Amazon Aurora User Guide, a DB cluster can switch from Aurora Standard to Aurora I/O-Optimized only once every 30 days; switching from Aurora I/O-Optimized back to Aurora Standard is allowed at any time.
-* Switching storage types has no downtime for instance classes that do not use NVMe-based instance storage, such as `r6g` and `t4g`.
 
 # S3 Bucket Policy: Deny Non-HTTPS
 

@@ -109,24 +109,6 @@ Each entry is an independent replication group that starts empty. The module doe
 6. Keep `current` for your rollback window. To roll back, set `active_redis_config_name` back to `"current"` and apply. That replication group is also cold for any data written only to `next`.
 7. When you no longer need rollback, remove the `current` entry and apply. Terraform destroys only the removed entry's replication group and its own optional CMKs and log groups. Removal is always explicit: nothing is torn down while the entry remains in `redis_configs`.
 
-# Redis Multi-AZ
-
-Multi-AZ is strictly opt-in. In `redis_config` and `redis_configs`, both `multi_az_enabled` and `automatic_failover_enabled` default to `false`, and nothing turns on automatically because of `cluster_size`. An environment that upgrades this module without setting either flag sees no plan change to its replication group.
-
-When you set `multi_az_enabled = true`, set `automatic_failover_enabled = true` and `cluster_size >= 2` in the same entry, or validation fails:
-
-```hcl
-redis_configs = {
-  current = {
-    cluster_size               = 2
-    automatic_failover_enabled = true
-    multi_az_enabled           = true
-  }
-}
-```
-
-The flags are passed to `cloudposse/elasticache-redis/aws` as `multi_az_enabled` and `automatic_failover_enabled`. A 2-node cluster (primary plus one replica) is enough. ElastiCache decides failover itself, so there is no Sentinel-style quorum that would require a third node. Expect a few seconds of write interruption when a failover happens. AOF persistence is not a conflict on Redis 7.x: ElastiCache dropped `appendonly` after Redis 2.8.22, and this module does not set it.
-
 # KMS Coverage
 
 This module adds optional CMK support for:
@@ -169,14 +151,6 @@ AWS has announced the Performance Insights console end of life for **June 30, 20
 * Set it to a value between `0` and `259200` seconds.
 * Set `0` to disable backtracking explicitly.
 * Leave it `null` to keep the default upstream behavior.
-
-# Aurora Storage Type (I/O-Optimized)
-
-`rds_config.storage_type` (and each `rds_configs` entry) is optional and passes the Aurora cluster storage type through to the upstream `rds-aurora` module. Valid values are `null` (the default), `"aurora"` (Aurora Standard), and `"aurora-iopt1"` (Aurora I/O-Optimized).
-
-* Leave it `null` and Terraform leaves the cluster's current storage type unmanaged, so existing clusters plan with no diff.
-* Per the Amazon Aurora User Guide, a DB cluster can switch from Aurora Standard to Aurora I/O-Optimized only once every 30 days; switching from Aurora I/O-Optimized back to Aurora Standard is allowed at any time.
-* Switching storage types has no downtime for instance classes that do not use NVMe-based instance storage, such as `r6g` and `t4g`.
 
 # Aurora Final Snapshot Naming
 
