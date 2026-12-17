@@ -957,6 +957,7 @@ module "redis" {
   instance_type              = each.value.instance_type
   apply_immediately          = each.value.apply_immediately
   automatic_failover_enabled = each.value.automatic_failover_enabled
+  multi_az_enabled           = each.value.multi_az_enabled
   engine                     = each.value.engine
   engine_version             = each.value.engine_version
   family                     = each.value.family
