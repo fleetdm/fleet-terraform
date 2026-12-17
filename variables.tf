@@ -308,6 +308,7 @@ variable "rds_config" {
     serverless_min_capacity      = optional(number, 2)
     serverless_max_capacity      = optional(number, 10)
     restore_to_point_in_time     = optional(map(string), {})
+    storage_type                 = optional(string)
   })
   default = {
     name                            = "fleet"
@@ -370,12 +371,17 @@ variable "rds_config" {
     serverless_min_capacity      = 2
     serverless_max_capacity      = 10
     restore_to_point_in_time     = {}
+    storage_type                 = null
   }
   description = "The config for the terraform-aws-modules/rds-aurora/aws module. Deprecated: use rds_configs instead."
   nullable    = false
   validation {
     condition     = var.rds_configs != null || var.rds_config.backtrack_window == null || (var.rds_config.backtrack_window >= 0 && var.rds_config.backtrack_window <= 259200)
     error_message = "rds_config.backtrack_window must be null or between 0 and 259200 seconds."
+  }
+  validation {
+    condition     = var.rds_configs != null || var.rds_config.storage_type == null || contains(["aurora", "aurora-iopt1"], var.rds_config.storage_type)
+    error_message = "rds_config.storage_type must be null, \"aurora\", or \"aurora-iopt1\"."
   }
   validation {
     condition     = var.rds_configs != null || var.rds_config.observability.database_insights_mode == null || contains(["standard", "advanced"], var.rds_config.observability.database_insights_mode)
@@ -501,6 +507,7 @@ variable "rds_configs" {
     serverless_min_capacity      = optional(number, 2)
     serverless_max_capacity      = optional(number, 10)
     restore_to_point_in_time     = optional(map(string), {})
+    storage_type                 = optional(string)
   }))
   default = null
 
@@ -515,6 +522,10 @@ variable "rds_configs" {
   validation {
     condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.backtrack_window == null || (config.backtrack_window >= 0 && config.backtrack_window <= 259200)])
     error_message = "Each rds_configs backtrack_window must be null or between 0 and 259200 seconds."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.storage_type == null || contains(["aurora", "aurora-iopt1"], config.storage_type)])
+    error_message = "Each rds_configs storage_type must be null, \"aurora\", or \"aurora-iopt1\"."
   }
   validation {
     condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.database_insights_mode == null || contains(["standard", "advanced"], config.observability.database_insights_mode)])

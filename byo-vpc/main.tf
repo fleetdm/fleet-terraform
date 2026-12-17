@@ -908,6 +908,7 @@ module "rds" {
   kms_key_id                                    = local.rds_storage_kms_key_arns[each.key]
   apply_immediately                             = each.value.apply_immediately
   backtrack_window                              = each.value.backtrack_window
+  storage_type                                  = each.value.storage_type
 
   db_parameter_group_name         = each.value.db_parameter_group_name == null ? aws_db_parameter_group.main[each.key].id : each.value.db_parameter_group_name
   db_cluster_parameter_group_name = each.value.db_cluster_parameter_group_name == null ? aws_rds_cluster_parameter_group.main[each.key].id : each.value.db_cluster_parameter_group_name
