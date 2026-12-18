@@ -308,6 +308,7 @@ variable "rds_config" {
     serverless_min_capacity      = optional(number, 2)
     serverless_max_capacity      = optional(number, 10)
     restore_to_point_in_time     = optional(map(string), {})
+    storage_type                 = optional(string)
   })
   default = {
     name                            = "fleet"
@@ -370,12 +371,17 @@ variable "rds_config" {
     serverless_min_capacity      = 2
     serverless_max_capacity      = 10
     restore_to_point_in_time     = {}
+    storage_type                 = null
   }
   description = "The config for the terraform-aws-modules/rds-aurora/aws module. Deprecated: use rds_configs instead."
   nullable    = false
   validation {
     condition     = var.rds_configs != null || var.rds_config.backtrack_window == null || (var.rds_config.backtrack_window >= 0 && var.rds_config.backtrack_window <= 259200)
     error_message = "rds_config.backtrack_window must be null or between 0 and 259200 seconds."
+  }
+  validation {
+    condition     = var.rds_configs != null || var.rds_config.storage_type == null || contains(["aurora", "aurora-iopt1"], var.rds_config.storage_type)
+    error_message = "rds_config.storage_type must be null, \"aurora\", or \"aurora-iopt1\"."
   }
   validation {
     condition     = var.rds_configs != null || var.rds_config.observability.database_insights_mode == null || contains(["standard", "advanced"], var.rds_config.observability.database_insights_mode)
@@ -501,6 +507,7 @@ variable "rds_configs" {
     serverless_min_capacity      = optional(number, 2)
     serverless_max_capacity      = optional(number, 10)
     restore_to_point_in_time     = optional(map(string), {})
+    storage_type                 = optional(string)
   }))
   default = null
 
@@ -515,6 +522,10 @@ variable "rds_configs" {
   validation {
     condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.backtrack_window == null || (config.backtrack_window >= 0 && config.backtrack_window <= 259200)])
     error_message = "Each rds_configs backtrack_window must be null or between 0 and 259200 seconds."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.storage_type == null || contains(["aurora", "aurora-iopt1"], config.storage_type)])
+    error_message = "Each rds_configs storage_type must be null, \"aurora\", or \"aurora-iopt1\"."
   }
   validation {
     condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.database_insights_mode == null || contains(["standard", "advanced"], config.observability.database_insights_mode)])
@@ -561,6 +572,7 @@ variable "redis_config" {
     instance_type                 = optional(string, "cache.m5.large")
     apply_immediately             = optional(bool, true)
     automatic_failover_enabled    = optional(bool, false)
+    multi_az_enabled              = optional(bool, false)
     engine                        = optional(string, "redis")
     engine_version                = optional(string, "7.1")
     family                        = optional(string, "redis7")
@@ -618,6 +630,7 @@ variable "redis_config" {
     instance_type                 = "cache.m5.large"
     apply_immediately             = true
     automatic_failover_enabled    = false
+    multi_az_enabled              = false
     engine                        = "redis"
     engine_version                = "7.1"
     family                        = "redis7"
@@ -644,6 +657,15 @@ variable "redis_config" {
     tags                       = {}
   }
   description = "The config for the cloudposse/elasticache-redis/aws module. Deprecated: use redis_configs instead."
+
+  validation {
+    condition     = var.redis_config.multi_az_enabled == false || var.redis_config.automatic_failover_enabled == true
+    error_message = "When redis_config multi_az_enabled is true, set automatic_failover_enabled to true in the same config. ElastiCache Multi-AZ requires automatic failover."
+  }
+  validation {
+    condition     = var.redis_config.multi_az_enabled == false || var.redis_config.cluster_size >= 2
+    error_message = "When redis_config multi_az_enabled is true, set cluster_size to at least 2 in the same config. Multi-AZ requires at least one replica in a second Availability Zone."
+  }
 }
 
 variable "redis_configs" {
@@ -659,6 +681,7 @@ variable "redis_configs" {
     instance_type                 = optional(string, "cache.m5.large")
     apply_immediately             = optional(bool, true)
     automatic_failover_enabled    = optional(bool, false)
+    multi_az_enabled              = optional(bool, false)
     engine                        = optional(string, "redis")
     engine_version                = optional(string, "7.1")
     family                        = optional(string, "redis7")
@@ -714,6 +737,14 @@ variable "redis_configs" {
   validation {
     condition     = var.redis_configs == null || length(distinct([for config in values(var.redis_configs) : config.name])) == length(var.redis_configs)
     error_message = "Each redis_configs entry must use a unique name."
+  }
+  validation {
+    condition     = var.redis_configs == null || alltrue([for config in values(var.redis_configs) : config.multi_az_enabled == false || config.automatic_failover_enabled == true])
+    error_message = "When a redis_configs entry sets multi_az_enabled to true, set automatic_failover_enabled to true in the same entry. ElastiCache Multi-AZ requires automatic failover."
+  }
+  validation {
+    condition     = var.redis_configs == null || alltrue([for config in values(var.redis_configs) : config.multi_az_enabled == false || config.cluster_size >= 2])
+    error_message = "When a redis_configs entry sets multi_az_enabled to true, set cluster_size to at least 2 in the same entry. Multi-AZ requires at least one replica in a second Availability Zone."
   }
 }
 
