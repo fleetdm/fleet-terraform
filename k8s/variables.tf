@@ -89,19 +89,19 @@ variable "tolerations" {
 variable "environment_variables" {
   type        = list(map(string))
   default     = []
-  description = "Used to configure additional environment variables for the fleet deployment and vuln-processing cron job."
+  description = "Used to configure additional environment variables for the fleet deployment, migration job, and vuln-processing cron job. These render as `env` entries, which take precedence over `environment_from_config_maps` and `environment_from_secrets`, so do not supply the same name through both."
 }
 
 variable "environment_from_config_maps" {
   type        = list(map(string))
   default     = []
-  description = "Used to configure additional environment variables from a config map for the fleet deployment and vuln-processing cron job."
+  description = "Used to configure additional environment variables from a config map for the fleet deployment, migration job, and vuln-processing cron job."
 }
 
 variable "environment_from_secrets" {
   type        = list(map(string))
   default     = []
-  description = "Used to configure additional environment variables from a secret for the fleet deployment and vuln-processing cron job."
+  description = "Used to configure additional environment variables from a secret for the fleet deployment, migration job, and vuln-processing cron job."
 }
 
 /*
