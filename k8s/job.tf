@@ -115,6 +115,35 @@ resource "kubernetes_job" "migration" {
             }
           }
 
+          dynamic "env" {
+            for_each = local.environment_variables
+
+            content {
+              name  = env.value.name
+              value = env.value.value
+            }
+          }
+
+          dynamic "env_from" {
+            for_each = local.environment_from_config_maps
+
+            content {
+              config_map_ref {
+                name = env_from.value.name
+              }
+            }
+          }
+
+          dynamic "env_from" {
+            for_each = local.environment_from_secrets
+
+            content {
+              secret_ref {
+                name = env_from.value.name
+              }
+            }
+          }
+
           security_context {
             run_as_user                = local.fleet.security_context.run_as_user
             run_as_group               = local.fleet.security_context.run_as_group

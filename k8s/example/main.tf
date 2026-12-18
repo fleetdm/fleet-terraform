@@ -383,9 +383,19 @@ module "fleet" {
     workload_identity_email = ""
   }
 
-  environment_variables = [
-    { name = "FLEET_SERVER_PRIVATE_KEY", value = "" }
-  ]
+  /*
+        EXAMPLE:
+        environment_variables = [
+            { name = "FLEET_LOGGING_DEBUG", value = "true" }
+        ]
+
+        Do not set FLEET_SERVER_PRIVATE_KEY here when it also comes from
+        environment_from_secrets. These render as `env` entries, which take
+        precedence over `envFrom`, so the value here wins and an empty one
+        fails the migration job.
+    */
+  environment_variables = []
+
   /*
         EXAMPLE: 
         environment_from_config_maps = [
@@ -395,10 +405,17 @@ module "fleet" {
   environment_from_config_maps = []
 
   /*
-        EXAMPLE: 
+        From Fleet 5.1 on, `fleet serve` and `fleet prepare db` both require a server
+        private key, and the migration job must use the same key as the deployment.
+        Secrets listed here reach the deployment, the migration job and the
+        vuln-processing cron job. See "Server private key" in the README.
+
+        EXAMPLE:
         environment_from_secrets = [
             { name = "K8S_SECRET_NAME" }
         ]
     */
-  environment_from_secrets = []
+  environment_from_secrets = [
+    { name = "fleet-server-private-key" }
+  ]
 }
