@@ -457,7 +457,7 @@ Not every interrupted or cancelled run recovers on its own. If an apply was inte
 
 1. To handle large uploads, we need to bypass GCP Cloud Run's 32MB HTTP/1 body limit by setting `fleet_config.use_h2c = true`, which forces Fleet to use HTTP/2. However, as Cloud Run documentation notes, HTTP/2 end-to-end breaks connection upgrades, affecting WebSocket support and Fleet functionality for features such as Live Queries.
 
-    **Workaround**: [Use Fleet GitOps Flow](https://fleetdm.com/docs/using-fleet/gitops#managing-software-installers)
+    **Workaround**: [Use Fleet GitOps Flow](https://fleetdm.com/docs/configuration/yaml-files#software)
     * Set `fleet_config.use_h2c = false` to force HTTP/1.
     * If you have large uploads, use `fleetctl apply` with a `url` field in your software YAML. The data flow avoids the ingress limit:
         * Apply the YAML (small request).
