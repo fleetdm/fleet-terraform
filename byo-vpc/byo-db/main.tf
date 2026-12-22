@@ -221,12 +221,11 @@ data "aws_partition" "current" {}
 data "aws_region" "current" {}
 
 module "ecs" {
-  source           = "./byo-ecs"
-  ecs_cluster      = module.cluster.cluster_name
-  kms_base_policy  = var.kms_base_policy
-  fleet_config     = local.fleet_config
-  migration_config = var.migration_config
-  vpc_id           = var.vpc_id
+  source          = "./byo-ecs"
+  ecs_cluster     = module.cluster.cluster_name
+  kms_base_policy = var.kms_base_policy
+  fleet_config    = local.fleet_config
+  vpc_id          = var.vpc_id
 }
 
 module "cluster" {

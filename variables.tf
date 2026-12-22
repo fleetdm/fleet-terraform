@@ -1193,19 +1193,6 @@ variable "fleet_config" {
   nullable    = false
 }
 
-variable "migration_config" {
-  type = object({
-    mem = number
-    cpu = number
-  })
-  description = "The configuration object for Fleet's migration task."
-  nullable    = false
-  default = {
-    mem = 2048
-    cpu = 1024
-  }
-}
-
 variable "alb_config" {
   type = object({
     name               = optional(string, "fleet")

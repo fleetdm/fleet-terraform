@@ -374,16 +374,3 @@ variable "fleet_config" {
     error_message = "fleet_config.software_installers.extra_kms_policies can be set only when byo-ecs is creating the software installers CMK."
   }
 }
-
-variable "migration_config" {
-  type = object({
-    mem = number
-    cpu = number
-  })
-  default = {
-    mem = 2048
-    cpu = 1024
-  }
-  description = "The configuration object for Fleet's migration task."
-  nullable    = false
-}
