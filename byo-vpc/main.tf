@@ -844,9 +844,8 @@ module "byo-db" {
       assign_public_ip = var.fleet_config.networking.assign_public_ip
     }
   })
-  ecs_cluster      = var.ecs_cluster
-  migration_config = var.migration_config
-  alb_config       = var.alb_config
+  ecs_cluster = var.ecs_cluster
+  alb_config  = var.alb_config
 }
 
 resource "random_password" "rds" {
