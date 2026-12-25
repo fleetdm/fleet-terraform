@@ -82,9 +82,10 @@ func sendSNSMessage(msg string, topic string, snsClient *sns.Client) {
 			TopicArn: &SNSTopicArn,
 		})
 		if err != nil {
-			log.Printf(err.Error())
+			log.Print(err)
+			continue
 		}
-		log.Printf(*result.MessageId)
+		log.Print(aws.ToString(result.MessageId))
 	}
 }
 
@@ -140,7 +141,7 @@ func setupDB(snsClient *sns.Client) (db *sql.DB, err error) {
         SecretId: aws.String(options.MySQLSMSecret),
     })
 	if err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to retrieve SecretsManager secret.  Cron status is unknown.", "cronSystem", snsClient)
 		return db, err
 	}
@@ -163,12 +164,12 @@ func setupDB(snsClient *sns.Client) (db *sql.DB, err error) {
 
 	db, err = sql.Open("mysql", cfg.FormatDSN())
 	if err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to connect to database. Cron status unknown.", "cronSystem", snsClient)
 		return db, err
 	}
 	if err = db.Ping(); err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to connect to database. Cron status unknown.", "cronSystem", snsClient)
 		return db, err
 	}
@@ -181,15 +182,15 @@ func setupDB(snsClient *sns.Client) (db *sql.DB, err error) {
 // Check that the cron stats table is reachable, and that no cron jobs have been stuck for > 1 run time.
 func checkDB(db *sql.DB, snsClient *sns.Client) (err error) {
 	rows, err := db.Query("SELECT b.name,IFNULL(status, 'missing cron'),IFNULL(updated_at, FROM_UNIXTIME(0)) AS updated_at FROM (SELECT 'vulnerabilities' AS name UNION ALL SELECT 'cleanups_then_aggregation') b LEFT JOIN (SELECT name, status, updated_at FROM cron_stats WHERE id IN (SELECT MAX(id) FROM cron_stats WHERE status = 'completed' GROUP BY name)) a ON a.name = b.name;")
-	defer rows.Close()
 	if err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to SELECT cron_stats table.  Unable to continue.", "cronSystem", snsClient)
 		return err
 	}
+	defer rows.Close()
 	cronDelayDuration, err := time.ParseDuration(options.CronDelayTolerance)
 	if err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to parse cron-delay-tolerance. Check lambda settings.", "cronSystem", snsClient)
 		return err
 	}
@@ -197,13 +198,13 @@ func checkDB(db *sql.DB, snsClient *sns.Client) (err error) {
 	for rows.Next() {
 		var row CronStatsRow
 		if err := rows.Scan(&row.name, &row.status, &row.updated_at); err != nil {
-			log.Printf(err.Error())
+			log.Print(err)
 			sendSNSMessage("Error scanning row in cron_stats table.  Unable to continue.", "cronSystem", snsClient)
 			return err
 		}
 		log.Printf("Row %s last updated at %s", row.name, row.updated_at.String())
 		if row.updated_at.Before(cronAlertTimestamp) {
-			log.Printf("*** %s hasn't updated in more than %s, alerting! (status %s)", options.CronDelayTolerance, row.name, row.status)
+			log.Printf("*** %s hasn't updated in more than %s, alerting! (status %s)", row.name, options.CronDelayTolerance, row.status)
 			// Fire on the first match and return.  We only need to alert that the crons need looked at, not each cron.
 			sendSNSMessage(fmt.Sprintf("Fleet cron '%s' hasn't updated in more than %s. Last status was '%s' at %s.", row.name, options.CronDelayTolerance, row.status, row.updated_at.String()), "cronSystem", snsClient)
 			return nil
@@ -217,7 +218,7 @@ func checkDB(db *sql.DB, snsClient *sns.Client) (err error) {
 func checkCrons(db *sql.DB, snsClient *sns.Client) (err error) {
 	cronMonitorInterval, err := parseLambdaIntervalToDuration(options.CronMonitorInterval)
 	if err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to parse cron-delay-tolerance. Check lambda settings.", "cronSystem", snsClient)
 		return err
 	}
@@ -239,7 +240,7 @@ func checkCrons(db *sql.DB, snsClient *sns.Client) (err error) {
 			name 
 	`)
 	if err != nil {
-		log.Printf(err.Error())
+		log.Print(err)
 		sendSNSMessage("Unable to SELECT cron_stats table.  Unable to continue.", "cronSystem", snsClient)
 		return err
 	}
@@ -247,7 +248,7 @@ func checkCrons(db *sql.DB, snsClient *sns.Client) (err error) {
 	for rows.Next() {
 		var row CronStatsDigestRow
 		if err := rows.Scan(&row.name, &row.num_occurences, &row.num_errors, &row.last_updated_at, &row.most_recent_error); err != nil {
-			log.Printf(err.Error())
+			log.Print(err)
 			sendSNSMessage("Error scanning row in cron_stats table.  Unable to continue.", "cronSystem", snsClient)
 			return err
 		}
@@ -263,7 +264,7 @@ func checkCrons(db *sql.DB, snsClient *sns.Client) (err error) {
 
 		log.Printf("*** %s job had errors (runs: %d, errors: %d), alerting! (errors %s)", row.name, row.num_occurences, row.num_errors, row.most_recent_error.String)
 		if row.num_occurences == 1 {
-			sendSNSMessage(fmt.Sprintf("Fleet cron '%s' (last updated %s) raised errors during its last run:\n%s", row.name, row.updated_at.String(), row.most_recent_error.String), "cronJobFailure", snsClient)
+			sendSNSMessage(fmt.Sprintf("Fleet cron '%s' (last updated %s) raised errors during its last run:\n%s", row.name, row.last_updated_at.String(), row.most_recent_error.String), "cronJobFailure", snsClient)
 		} else {
 			sendSNSMessage(fmt.Sprintf("Fleet cron '%s' (last updated %s) raised errors in %d of the previous %d runs; the most recent is:\n%s", row.name, row.last_updated_at.String(), row.num_errors, row.num_occurences, row.most_recent_error.String), "cronJobFailure", snsClient)
 		}
