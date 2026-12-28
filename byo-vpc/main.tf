@@ -11,7 +11,7 @@ locals {
   rds_replica_instances = {
     for config_name, config in local.rds_configs : config_name => {
       for index, replica_number in local.replica_numbers :
-      replica_number => {} if index < config.replicas
+      replica_number => { tags = config.instance_tags } if index < config.replicas
     }
   }
   rds_final_snapshot_identifiers = {

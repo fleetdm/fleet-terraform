@@ -300,6 +300,7 @@ variable "rds_config" {
     database_name                = optional(string, "fleet")
     snapshot_identifier          = optional(string)
     cluster_tags                 = optional(map(string), {})
+    instance_tags                = optional(map(string), {})
     preferred_maintenance_window = optional(string, "thu:23:00-fri:00:00")
     skip_final_snapshot          = optional(bool, true)
     backup_retention_period      = optional(number, 7)
@@ -363,6 +364,7 @@ variable "rds_config" {
     database_name                = "fleet"
     snapshot_identifier          = null
     cluster_tags                 = {}
+    instance_tags                = {}
     preferred_maintenance_window = "thu:23:00-fri:00:00"
     skip_final_snapshot          = true
     backup_retention_period      = 7
@@ -499,6 +501,7 @@ variable "rds_configs" {
     database_name                = optional(string, "fleet")
     snapshot_identifier          = optional(string)
     cluster_tags                 = optional(map(string), {})
+    instance_tags                = optional(map(string), {})
     preferred_maintenance_window = optional(string, "thu:23:00-fri:00:00")
     skip_final_snapshot          = optional(bool, true)
     backup_retention_period      = optional(number, 7)
