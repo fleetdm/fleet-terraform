@@ -35,7 +35,7 @@ resource "kubernetes_ingress_v1" "fleet-ingress" {
                 service {
                   name = resource.kubernetes_service.fleet-service.metadata[0].name
                   port {
-                    number = local.fleet.listen_port
+                    number = local.service_port
                   }
                 }
               }

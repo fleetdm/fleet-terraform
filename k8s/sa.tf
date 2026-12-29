@@ -17,7 +17,7 @@ resource "kubernetes_role" "fleet-role" {
   }
 
   rule {
-    api_groups = ["core"]
+    api_groups = [""]
     resources  = ["secrets"]
     resource_names = tolist([
       local.database.secret_name != "" ? local.database.secret_name : "",

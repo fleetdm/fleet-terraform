@@ -64,8 +64,8 @@ resource "kubernetes_job" "migration" {
           dynamic "env" {
             for_each = local.fleet.tls.enabled ? [
               { name = "FLEET_SERVER_TLS_COMPATIBILITY", value = local.fleet.tls.compatibility },
-              { name = "FLEET_SERVER_CERT", value = local.fleet.tls.cert_secret_key },
-              { name = "FLEET_SERVER_KEY", value = local.fleet.tls.key_secret_key }
+              { name = "FLEET_SERVER_CERT", value = "/secrets/tls/${local.fleet.tls.cert_secret_key}" },
+              { name = "FLEET_SERVER_KEY", value = "/secrets/tls/${local.fleet.tls.key_secret_key}" }
             ] : []
 
             content {

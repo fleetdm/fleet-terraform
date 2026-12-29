@@ -332,7 +332,7 @@ module "fleet" {
     address           = "mysql:3306"
     database          = "fleet"
     username          = "fleet"
-    password_key      = "mysql-password"
+    password_key      = "password"
     max_open_conns    = 50
     max_idle_conns    = 50
     conn_max_lifetime = 0

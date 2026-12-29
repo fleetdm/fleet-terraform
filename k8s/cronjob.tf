@@ -244,10 +244,40 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
               }
 
               dynamic "env" {
-                for_each = local.database_read_replica.enabled && local.database.tls.enabled ? [
-                  { name = "FLEET_MYSQL_READ_REPLICA_TLS_CA", value = "/secrets/mysql/${local.database_read_replica.tls.ca_cert_key}" },
-                  { name = "FLEET_MYSQL_READ_REPLICA_TLS_CERT", value = "/secrets/mysql/${local.database_read_replica.tls.cert_key}" },
-                  { name = "FLEET_MYSQL_READ_REPLICA_TLS_KEY", value = "/secrets/mysql/${local.database_read_replica.tls.key_key}" },
+                for_each = local.read_replica_tls_enabled && try(local.database_read_replica.tls.ca_cert_key, "") != "" ? [
+                  { name = "FLEET_MYSQL_READ_REPLICA_TLS_CA", value = "/secrets/mysql/${local.database_read_replica.tls.ca_cert_key}" }
+                ] : []
+
+                content {
+                  name  = env.value.name
+                  value = env.value.value
+                }
+              }
+
+              dynamic "env" {
+                for_each = local.read_replica_tls_enabled && try(local.database_read_replica.tls.cert_key, "") != "" ? [
+                  { name = "FLEET_MYSQL_READ_REPLICA_TLS_CERT", value = "/secrets/mysql/${local.database_read_replica.tls.cert_key}" }
+                ] : []
+
+                content {
+                  name  = env.value.name
+                  value = env.value.value
+                }
+              }
+
+              dynamic "env" {
+                for_each = local.read_replica_tls_enabled && try(local.database_read_replica.tls.key_key, "") != "" ? [
+                  { name = "FLEET_MYSQL_READ_REPLICA_TLS_KEY", value = "/secrets/mysql/${local.database_read_replica.tls.key_key}" }
+                ] : []
+
+                content {
+                  name  = env.value.name
+                  value = env.value.value
+                }
+              }
+
+              dynamic "env" {
+                for_each = local.read_replica_tls_enabled ? [
                   { name = "FLEET_MYSQL_READ_REPLICA_TLS_CONFIG", value = local.database_read_replica.tls.config },
                   { name = "FLEET_MYSQL_READ_REPLICA_TLS_SERVER_NAME", value = local.database_read_replica.tls.server_name }
                 ] : []
@@ -362,7 +392,7 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
               }
 
               dynamic "volume_mount" {
-                for_each = local.database.tls.enabled ? [
+                for_each = local.mount_mysql_tls ? [
                   { name = "mysql-tls", read_only = true, mount_path = "/secrets/mysql" }
                 ] : []
 
@@ -449,7 +479,7 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
             }
 
             dynamic "volume" {
-              for_each = local.database.tls.enabled ? [
+              for_each = local.mount_mysql_tls ? [
                 {
                   name        = "mysql-tls",
                   secret_name = local.database.secret_name

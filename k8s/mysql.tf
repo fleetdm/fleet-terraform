@@ -30,8 +30,8 @@ resource "kubernetes_secret" "mysql" {
   }
 
   data = {
-    "mysql-root-password" = local.mysql_root_password
-    "mysql-password"      = local.mysql_password
+    "mysql-root-password"         = local.mysql_root_password
+    (local.database.password_key) = local.mysql_password
   }
 
   type = "Opaque"
@@ -123,7 +123,7 @@ resource "kubernetes_stateful_set" "mysql" {
             value_from {
               secret_key_ref {
                 name = kubernetes_secret.mysql[0].metadata[0].name
-                key  = "mysql-password"
+                key  = local.database.password_key
               }
             }
           }
@@ -165,6 +165,16 @@ resource "kubernetes_stateful_set" "mysql" {
           volume_mount {
             name       = "data"
             mount_path = "/var/lib/mysql"
+          }
+        }
+
+        # Without persistence there is no volume claim to back the data mount.
+        dynamic "volume" {
+          for_each = local.database.mysql.persistence.enabled ? [] : [1]
+
+          content {
+            name = "data"
+            empty_dir {}
           }
         }
       }
