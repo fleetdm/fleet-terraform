@@ -5,7 +5,7 @@ module "fleet" {
   hostname         = "fleet.localhost.local"
   replicas         = "3"
   image_repository = "fleetdm/fleet"
-  image_tag        = "v4.84.2"
+  image_tag        = "v4.96.0"
   /*
         Example:
         image_pull_secrets = [
@@ -55,67 +55,30 @@ module "fleet" {
   tolerations = []
 
   /*
-        affinity_rules = {
-            required_during_scheduling_ignored_during_execution = [
-                label_selector = {
-                    match_expressions = [
-                        {
-                            key = "disktype"
-                            operator = "In"
-                            values = ["ssd"]
-                        }
-                    ]
-                }
-                topology_key = "kubernetes.io/hostname"
-                }
-            ]
-            preferred_during_scheduling_ignored_during_execution = [
-                {
-                    weight = 1
-                    preference = {
-                        label_selector = {
-                            match_expressions = [
-                                {
-                                    key = "another-label"
-                                    operator = "In"
-                                    values = ["value1", "value2"]
-                                }
-                            ]
-                        }
-                        topology_key = "kubernetes.io/hostname"
-                    }
-                }
-            ]
-        }
+        EXAMPLE:
+        Both variables take the same rules. By default, anti_affinity_rules prefers
+        to spread the Fleet pods across nodes.
+
         anti_affinity_rules = {
             required_during_scheduling_ignored_during_execution = [
-                label_selector = {
-                    match_expressions = [
-                        {
-                            key = "disktype"
-                            operator = "In"
-                            values = ["ssd"]
-                        }
-                    ]
-                }
-                topology_key = "kubernetes.io/hostname"
+                {
+                    label_selector = {
+                        match_expressions = [
+                            { key = "app", operator = "In", values = ["fleet"] }
+                        ]
+                    }
+                    topology_key = "kubernetes.io/hostname"
                 }
             ]
             preferred_during_scheduling_ignored_during_execution = [
                 {
-                    weight = 1
-                    preference = {
-                        label_selector = {
-                            match_expressions = [
-                                {
-                                    key = "another-label"
-                                    operator = "In"
-                                    values = ["value1", "value2"]
-                                }
-                            ]
-                        }
-                        topology_key = "kubernetes.io/hostname"
+                    weight = 100
+                    label_selector = {
+                        match_expressions = [
+                            { key = "app", operator = "In", values = ["fleet"] }
+                        ]
                     }
+                    topology_key = "topology.kubernetes.io/zone"
                 }
             ]
         }
@@ -199,6 +162,7 @@ module "fleet" {
         prefix              = ""
         endpoint_url        = ""
         force_s3_path_style = false
+        gcs_iam_auth        = false
         region              = ""
         access_key_id       = ""
         secret_key          = "s3-bucket"
@@ -211,6 +175,7 @@ module "fleet" {
         prefix              = ""
         endpoint_url        = ""
         force_s3_path_style = false
+        gcs_iam_auth        = false
         region              = ""
         access_key_id       = ""
         secret_key          = "s3-software-installers"
@@ -314,8 +279,8 @@ module "fleet" {
         access_key_id       = ""
         secret_key          = "lambda"
         sts_assume_role_arn = ""
-        status_stream       = ""
-        result_stream       = ""
+        status_function     = ""
+        result_function     = ""
       }
 
       pubsub = {

@@ -1,11 +1,13 @@
 resource "kubernetes_job" "migration" {
+  count = local.fleet.migrations.auto_apply_sql_migrations ? 1 : 0
+
   metadata {
     name      = "fleet-migration"
     namespace = data.kubernetes_namespace.fleet.metadata[0].name
     labels = {
       app = "fleet"
     }
-    annotations = local.pod_annotations
+    annotations = merge(local.pod_annotations, local.fleet.migrations.migration_job_annotations)
   }
   spec {
     parallelism             = local.fleet.migrations.parallelism
@@ -30,8 +32,9 @@ resource "kubernetes_job" "migration" {
         restart_policy          = local.fleet.migrations.restart_policy
 
         container {
-          name  = "fleet-migration"
-          image = "${local.image_repository}:${local.image_tag}"
+          name              = "fleet-migration"
+          image             = "${local.image_repository}:${local.image_tag}"
+          image_pull_policy = local.image_pull_policy
 
           command = ["/bin/sh", "-c"]
           args = local.gke.cloud_sql.enable_proxy ? [
@@ -295,69 +298,118 @@ resource "kubernetes_job" "migration" {
         }
 
         dynamic "affinity" {
-          for_each = local.affinity_rules.required_during_scheduling_ignored_during_execution != null ? local.affinity_rules.required_during_scheduling_ignored_during_execution : null
+          for_each = local.pod_affinity_enabled || local.pod_anti_affinity_enabled ? [1] : []
 
           content {
-            pod_affinity {
-              required_during_scheduling_ignored_during_execution {
-                label_selector {
-                  match_expressions {
-                    key      = affinity.value.label_selector.match_expressions[*].key
-                    operator = affinity.value.label_selector.match_expressions[*].operator
-                    values   = affinity.value.label_selector.match_expressions[*].values
+            dynamic "pod_affinity" {
+              for_each = local.pod_affinity_enabled ? [local.pod_affinity] : []
+
+              content {
+                dynamic "required_during_scheduling_ignored_during_execution" {
+                  for_each = pod_affinity.value.required
+                  iterator = rule
+
+                  content {
+                    label_selector {
+                      match_labels = try(rule.value.label_selector.match_labels, null)
+
+                      dynamic "match_expressions" {
+                        for_each = try(rule.value.label_selector.match_expressions, [])
+                        iterator = expression
+
+                        content {
+                          key      = expression.value.key
+                          operator = expression.value.operator
+                          values   = try(expression.value.values, null)
+                        }
+                      }
+                    }
+                    topology_key = rule.value.topology_key
                   }
                 }
-                topology_key = affinity.value.topology_key
-              }
-            }
-          }
-        }
 
-        dynamic "affinity" {
-          for_each = local.affinity_rules.preferred_during_scheduling_ignored_during_execution != null ? local.affinity_rules.preferred_during_scheduling_ignored_during_execution : null
+                dynamic "preferred_during_scheduling_ignored_during_execution" {
+                  for_each = pod_affinity.value.preferred
+                  iterator = rule
 
-          content {
-            pod_affinity {
-              preferred_during_scheduling_ignored_during_execution {
-                pod_affinity_term {
-                  preference = affinity.value.preference
-                }
-                topology_key = affinity.value.topology_key
-              }
-            }
-          }
-        }
+                  content {
+                    weight = rule.value.weight
 
+                    pod_affinity_term {
+                      label_selector {
+                        match_labels = try(rule.value.label_selector.match_labels, null)
 
-        dynamic "affinity" {
-          for_each = local.anti_affinity_rules.required_during_scheduling_ignored_during_execution != null ? local.affinity_rules.required_during_scheduling_ignored_during_execution : null
+                        dynamic "match_expressions" {
+                          for_each = try(rule.value.label_selector.match_expressions, [])
+                          iterator = expression
 
-          content {
-            pod_anti_affinity {
-              required_during_scheduling_ignored_during_execution {
-                label_selector {
-                  match_expressions {
-                    key      = affinity.value.label_selector.match_expressions[*].key
-                    operator = affinity.value.label_selector.match_expressions[*].operator
-                    values   = affinity.value.label_selector.match_expressions[*].values
+                          content {
+                            key      = expression.value.key
+                            operator = expression.value.operator
+                            values   = try(expression.value.values, null)
+                          }
+                        }
+                      }
+                      topology_key = rule.value.topology_key
+                    }
                   }
                 }
-                topology_key = affinity.value.topology_key
               }
             }
-          }
-        }
 
-        dynamic "affinity" {
-          for_each = local.anti_affinity_rules.preferred_during_scheduling_ignored_during_execution != null ? local.affinity_rules.preferred_during_scheduling_ignored_during_execution : null
+            dynamic "pod_anti_affinity" {
+              for_each = local.pod_anti_affinity_enabled ? [local.pod_anti_affinity] : []
 
-          content {
-            pod_anti_affinity {
-              preferred_during_scheduling_ignored_during_execution {
-                pod_affinity_term {
-                  label_selector = affinity.value.label_selector.label_selector
+              content {
+                dynamic "required_during_scheduling_ignored_during_execution" {
+                  for_each = pod_anti_affinity.value.required
+                  iterator = rule
+
+                  content {
+                    label_selector {
+                      match_labels = try(rule.value.label_selector.match_labels, null)
+
+                      dynamic "match_expressions" {
+                        for_each = try(rule.value.label_selector.match_expressions, [])
+                        iterator = expression
+
+                        content {
+                          key      = expression.value.key
+                          operator = expression.value.operator
+                          values   = try(expression.value.values, null)
+                        }
+                      }
+                    }
+                    topology_key = rule.value.topology_key
+                  }
                 }
-                topology_key = affinity.value.topology_key
+
+                dynamic "preferred_during_scheduling_ignored_during_execution" {
+                  for_each = pod_anti_affinity.value.preferred
+                  iterator = rule
+
+                  content {
+                    weight = rule.value.weight
+
+                    pod_affinity_term {
+                      label_selector {
+                        match_labels = try(rule.value.label_selector.match_labels, null)
+
+                        dynamic "match_expressions" {
+                          for_each = try(rule.value.label_selector.match_expressions, [])
+                          iterator = expression
+
+                          content {
+                            key      = expression.value.key
+                            operator = expression.value.operator
+                            values   = try(expression.value.values, null)
+                          }
+                        }
+                      }
+                      topology_key = rule.value.topology_key
+                    }
+                  }
+                }
               }
             }
           }

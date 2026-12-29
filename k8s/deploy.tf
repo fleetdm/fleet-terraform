@@ -14,7 +14,8 @@ resource "kubernetes_deployment" "fleet" {
   }
 
   spec {
-    replicas = local.replicas
+    replicas               = local.replicas
+    revision_history_limit = local.revision_history_limit
 
     selector {
       match_labels = {
@@ -47,8 +48,9 @@ resource "kubernetes_deployment" "fleet" {
           for_each = local.additional_cas_enabled ? [1] : []
 
           content {
-            name  = "install-trusted-cas"
-            image = "${local.image_repository}:${local.image_tag}"
+            name              = "install-trusted-cas"
+            image             = "${local.image_repository}:${local.image_tag}"
+            image_pull_policy = local.image_pull_policy
 
             security_context {
               run_as_user                = 0
@@ -97,8 +99,9 @@ resource "kubernetes_deployment" "fleet" {
         }
 
         container {
-          name  = "fleet"
-          image = "${local.image_repository}:${local.image_tag}"
+          name              = "fleet"
+          image             = "${local.image_repository}:${local.image_tag}"
+          image_pull_policy = local.image_pull_policy
 
           command = ["/usr/bin/fleet"]
           args    = ["serve"]
@@ -161,6 +164,7 @@ resource "kubernetes_deployment" "fleet" {
               { name = "FLEET_S3_SOFTWARE_INSTALLERS_PREFIX", value = local.fleet.software_installers.s3.prefix },
               { name = "FLEET_S3_SOFTWARE_INSTALLERS_ENDPOINT_URL", value = local.fleet.software_installers.s3.endpoint_url },
               { name = "FLEET_S3_SOFTWARE_INSTALLERS_FORCE_S3_PATH_STYLE", value = local.fleet.software_installers.s3.force_s3_path_style },
+              { name = "FLEET_S3_SOFTWARE_INSTALLERS_GCS_IAM_AUTH", value = local.fleet.software_installers.s3.gcs_iam_auth },
               { name = "FLEET_S3_SOFTWARE_INSTALLERS_REGION", value = local.fleet.software_installers.s3.region }
             ] : []
 
@@ -222,6 +226,7 @@ resource "kubernetes_deployment" "fleet" {
               { name = "FLEET_S3_PREFIX", value = local.fleet.carving.s3.prefix },
               { name = "FLEET_S3_ENDPOINT_URL", value = local.fleet.carving.s3.endpoint_url },
               { name = "FLEET_S3_FORCE_S3_PATH_STYLE", value = local.fleet.carving.s3.force_s3_path_style },
+              { name = "FLEET_S3_CARVES_GCS_IAM_AUTH", value = local.fleet.carving.s3.gcs_iam_auth },
               { name = "FLEET_S3_CARVES_REGION", value = local.fleet.carving.s3.region }
             ] : []
 
@@ -390,7 +395,7 @@ resource "kubernetes_deployment" "fleet" {
           }
 
           dynamic "env" {
-            for_each = local.database_read_replica.enabled ? [
+            for_each = local.database_read_replica.enabled && local.database_read_replica.password_path == "" ? [
               {
                 name = "FLEET_MYSQL_READ_REPLICA_PASSWORD",
                 value_from = {
@@ -578,6 +583,17 @@ resource "kubernetes_deployment" "fleet" {
 
           dynamic "env" {
             for_each = local.osquery.logging.firehose.access_key_id != "" ? [
+              { name = "FLEET_FIREHOSE_ACCESS_KEY_ID", value = local.osquery.logging.firehose.access_key_id }
+            ] : []
+
+            content {
+              name  = env.value.name
+              value = env.value.value
+            }
+          }
+
+          dynamic "env" {
+            for_each = local.osquery.logging.firehose.access_key_id != "" ? [
               {
                 name = "FLEET_FIREHOSE_SECRET_ACCESS_KEY",
                 value_from = {
@@ -703,7 +719,7 @@ resource "kubernetes_deployment" "fleet" {
 
           dynamic "env" {
             for_each = local.osquery.logging.status_plugin == "lambda" ? [
-              { name = "FLEET_LAMBDA_STATUS_FUNCTION", value = local.osquery.logging.lambda.status_stream }
+              { name = "FLEET_LAMBDA_STATUS_FUNCTION", value = local.lambda_status_function }
             ] : []
 
             content {
@@ -714,7 +730,7 @@ resource "kubernetes_deployment" "fleet" {
 
           dynamic "env" {
             for_each = local.osquery.logging.result_plugin == "lambda" ? [
-              { name = "FLEET_LAMBDA_RESULT_FUNCTION", value = local.osquery.logging.lambda.result_stream }
+              { name = "FLEET_LAMBDA_RESULT_FUNCTION", value = local.lambda_result_function }
             ] : []
 
             content {
@@ -847,7 +863,7 @@ resource "kubernetes_deployment" "fleet" {
             run_as_user                = local.fleet.security_context.run_as_user
             run_as_group               = local.fleet.security_context.run_as_group
             run_as_non_root            = local.fleet.security_context.run_as_non_root
-            read_only_root_filesystem  = "true"
+            read_only_root_filesystem  = local.fleet.security_context.read_only_root_filesystem
             privileged                 = "false"
             allow_privilege_escalation = "false"
             capabilities {
@@ -1130,69 +1146,118 @@ resource "kubernetes_deployment" "fleet" {
         }
 
         dynamic "affinity" {
-          for_each = local.affinity_rules.required_during_scheduling_ignored_during_execution != null ? local.affinity_rules.required_during_scheduling_ignored_during_execution : null
+          for_each = local.pod_affinity_enabled || local.pod_anti_affinity_enabled ? [1] : []
 
           content {
-            pod_affinity {
-              required_during_scheduling_ignored_during_execution {
-                label_selector {
-                  match_expressions {
-                    key      = affinity.value.label_selector.match_expressions[*].key
-                    operator = affinity.value.label_selector.match_expressions[*].operator
-                    values   = affinity.value.label_selector.match_expressions[*].values
+            dynamic "pod_affinity" {
+              for_each = local.pod_affinity_enabled ? [local.pod_affinity] : []
+
+              content {
+                dynamic "required_during_scheduling_ignored_during_execution" {
+                  for_each = pod_affinity.value.required
+                  iterator = rule
+
+                  content {
+                    label_selector {
+                      match_labels = try(rule.value.label_selector.match_labels, null)
+
+                      dynamic "match_expressions" {
+                        for_each = try(rule.value.label_selector.match_expressions, [])
+                        iterator = expression
+
+                        content {
+                          key      = expression.value.key
+                          operator = expression.value.operator
+                          values   = try(expression.value.values, null)
+                        }
+                      }
+                    }
+                    topology_key = rule.value.topology_key
                   }
                 }
-                topology_key = affinity.value.topology_key
-              }
-            }
-          }
-        }
 
-        dynamic "affinity" {
-          for_each = local.affinity_rules.preferred_during_scheduling_ignored_during_execution != null ? local.affinity_rules.preferred_during_scheduling_ignored_during_execution : null
+                dynamic "preferred_during_scheduling_ignored_during_execution" {
+                  for_each = pod_affinity.value.preferred
+                  iterator = rule
 
-          content {
-            pod_affinity {
-              preferred_during_scheduling_ignored_during_execution {
-                pod_affinity_term {
-                  preference = affinity.value.preference
-                }
-                topology_key = affinity.value.topology_key
-              }
-            }
-          }
-        }
+                  content {
+                    weight = rule.value.weight
 
+                    pod_affinity_term {
+                      label_selector {
+                        match_labels = try(rule.value.label_selector.match_labels, null)
 
-        dynamic "affinity" {
-          for_each = local.anti_affinity_rules.required_during_scheduling_ignored_during_execution != null ? local.affinity_rules.required_during_scheduling_ignored_during_execution : null
+                        dynamic "match_expressions" {
+                          for_each = try(rule.value.label_selector.match_expressions, [])
+                          iterator = expression
 
-          content {
-            pod_anti_affinity {
-              required_during_scheduling_ignored_during_execution {
-                label_selector {
-                  match_expressions {
-                    key      = affinity.value.label_selector.match_expressions[*].key
-                    operator = affinity.value.label_selector.match_expressions[*].operator
-                    values   = affinity.value.label_selector.match_expressions[*].values
+                          content {
+                            key      = expression.value.key
+                            operator = expression.value.operator
+                            values   = try(expression.value.values, null)
+                          }
+                        }
+                      }
+                      topology_key = rule.value.topology_key
+                    }
                   }
                 }
-                topology_key = affinity.value.topology_key
               }
             }
-          }
-        }
 
-        dynamic "affinity" {
-          for_each = local.anti_affinity_rules.preferred_during_scheduling_ignored_during_execution != null ? local.affinity_rules.preferred_during_scheduling_ignored_during_execution : null
+            dynamic "pod_anti_affinity" {
+              for_each = local.pod_anti_affinity_enabled ? [local.pod_anti_affinity] : []
 
-          content {
-            pod_anti_affinity {
-              preferred_during_scheduling_ignored_during_execution {
-                pod_affinity_term {
-                  label_selector = affinity.value.label_selector.label_selector
+              content {
+                dynamic "required_during_scheduling_ignored_during_execution" {
+                  for_each = pod_anti_affinity.value.required
+                  iterator = rule
+
+                  content {
+                    label_selector {
+                      match_labels = try(rule.value.label_selector.match_labels, null)
+
+                      dynamic "match_expressions" {
+                        for_each = try(rule.value.label_selector.match_expressions, [])
+                        iterator = expression
+
+                        content {
+                          key      = expression.value.key
+                          operator = expression.value.operator
+                          values   = try(expression.value.values, null)
+                        }
+                      }
+                    }
+                    topology_key = rule.value.topology_key
+                  }
                 }
-                topology_key = affinity.value.topology_key
+
+                dynamic "preferred_during_scheduling_ignored_during_execution" {
+                  for_each = pod_anti_affinity.value.preferred
+                  iterator = rule
+
+                  content {
+                    weight = rule.value.weight
+
+                    pod_affinity_term {
+                      label_selector {
+                        match_labels = try(rule.value.label_selector.match_labels, null)
+
+                        dynamic "match_expressions" {
+                          for_each = try(rule.value.label_selector.match_expressions, [])
+                          iterator = expression
+
+                          content {
+                            key      = expression.value.key
+                            operator = expression.value.operator
+                            values   = try(expression.value.values, null)
+                          }
+                        }
+                      }
+                      topology_key = rule.value.topology_key
+                    }
+                  }
+                }
               }
             }
           }
@@ -1222,6 +1287,6 @@ resource "kubernetes_deployment" "fleet" {
     }
   }
   depends_on = [
-    resource.kubernetes_job.migration // dependency should only be here if migration is enabled
+    resource.kubernetes_job.migration
   ]
 }
