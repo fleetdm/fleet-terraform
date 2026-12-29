@@ -3,15 +3,38 @@ resource "aws_cloudwatch_metric_alarm" "cpu_utilization_too_high" {
   for_each            = toset(var.mysql_cluster_members)
   alarm_name          = "rds_cpu_utilization_too_high-${var.customer_prefix}-${each.key}"
   comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = tostring(var.alert_thresholds.rds_cpu.evaluation_periods)
   metric_name         = "CPUUtilization"
   namespace           = "AWS/RDS"
-  period              = "300"
+  period              = tostring(var.alert_thresholds.rds_cpu.period)
   statistic           = "Average"
-  threshold           = 80
+  threshold           = var.alert_thresholds.rds_cpu.threshold
   alarm_description   = "Average database CPU utilization over last 5 minutes too high"
   alarm_actions       = lookup(var.sns_topic_arns_map, "rds_cpu_utilization_too_high", lookup(var.sns_topic_arns_map, "rds_cpu_untilizaton_too_high", var.default_sns_topic_arns))
   ok_actions          = lookup(var.sns_topic_arns_map, "rds_cpu_utilization_too_high", lookup(var.sns_topic_arns_map, "rds_cpu_untilizaton_too_high", var.default_sns_topic_arns))
+  dimensions = {
+    DBInstanceIdentifier = each.key
+  }
+}
+
+// Database load (average active sessions) relative to the instance's vCPU count.
+// Uses the native AWS/RDS DBLoadRelativeToNumVCPUs ratio, published only when
+// Performance Insights / Database Insights is enabled on the instance. A ratio of
+// 1 means AAS equals the vCPU count (e.g. 16 AAS on a 16 vCPU instance).
+resource "aws_cloudwatch_metric_alarm" "rds_aas_too_high" {
+  for_each            = toset(var.mysql_cluster_members)
+  alarm_name          = "rds_aas_too_high-${var.customer_prefix}-${each.key}"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = tostring(var.alert_thresholds.rds_aas.evaluation_periods)
+  metric_name         = "DBLoadRelativeToNumVCPUs"
+  namespace           = "AWS/RDS"
+  period              = tostring(var.alert_thresholds.rds_aas.period)
+  statistic           = "Average"
+  threshold           = var.alert_thresholds.rds_aas.threshold
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "Average database load (average active sessions) per vCPU on ${each.key} exceeded ${var.alert_thresholds.rds_aas.threshold} (DBLoadRelativeToNumVCPUs, ${var.alert_thresholds.rds_aas.evaluation_periods} x ${var.alert_thresholds.rds_aas.period}s). Requires Performance Insights / Database Insights."
+  alarm_actions       = lookup(var.sns_topic_arns_map, "rds_aas_too_high", var.default_sns_topic_arns)
+  ok_actions          = lookup(var.sns_topic_arns_map, "rds_aas_too_high", var.default_sns_topic_arns)
   dimensions = {
     DBInstanceIdentifier = each.key
   }
@@ -64,7 +87,7 @@ locals {
       effect = "Allow"
       principals = {
         type        = "Service"
-        identifiers = ["logs.${data.aws_region.current.id}.amazonaws.com"]
+        identifiers = ["logs.${data.aws_region.current.region}.amazonaws.com"]
       }
       actions = [
         "kms:Encrypt*",
@@ -93,7 +116,7 @@ locals {
           test     = "StringLike"
           variable = "kms:EncryptionContext:aws:lambda:FunctionArn"
           values = [
-            "arn:${data.aws_partition.current.partition}:lambda:${data.aws_region.current.id}:${data.aws_caller_identity.current.account_id}:function:${local.cron_monitoring_lambda_function_name}"
+            "arn:${data.aws_partition.current.partition}:lambda:${data.aws_region.current.region}:${data.aws_caller_identity.current.account_id}:function:${local.cron_monitoring_lambda_function_name}"
           ]
         }
       ]
@@ -154,12 +177,12 @@ resource "aws_cloudwatch_metric_alarm" "alb_healthyhosts" {
   for_each            = local.alb_map
   alarm_name          = "backend-healthyhosts-${var.customer_prefix}-${each.value.name}"
   comparison_operator = "LessThanThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = tostring(var.alert_thresholds.alb_healthyhosts.evaluation_periods)
   metric_name         = "HealthyHostCount"
   namespace           = "AWS/ApplicationELB"
-  period              = "60"
+  period              = tostring(var.alert_thresholds.alb_healthyhosts.period)
   statistic           = "Minimum"
-  threshold           = each.value.min_containers
+  threshold           = max(each.value.min_containers, var.alert_thresholds.alb_healthyhosts.threshold)
   alarm_description   = "This alarm indicates the number of Healthy Fleet hosts is lower than expected. Please investigate the load balancer \"${each.value.name}\" or the target group \"${each.value.target_group_name}\" and the fleet backend service \"${each.value.ecs_service_name}\""
   actions_enabled     = "true"
   alarm_actions       = lookup(var.sns_topic_arns_map, "alb_healthyhosts", lookup(var.sns_topic_arns_map, "alb_helthyhosts", var.default_sns_topic_arns))
@@ -233,6 +256,129 @@ resource "aws_cloudwatch_metric_alarm" "lb" {
   }
 }
 
+// 5XX error rate alarms.
+// These alert on the percentage of requests returning a 5XX response instead
+// of an absolute count, so they scale with traffic volume. They are separate
+// from the absolute-count alarms above (`lb`), which remain available for
+// customers who prefer count-based alerting, and each has its own SNS topic
+// key in `sns_topic_arns_map` (`elb_5xx_error_rate` / `target_5xx_error_rate`)
+// so they can be routed to different notification services.
+//
+// RequestCount is only incremented for requests where the load balancer was
+// able to choose a target, so during a full backend outage it can read 0 (or
+// have no data at all) while ELB-generated 503s accumulate. The denominator
+// is therefore floored at 1 with IF(FILL(m2, 1) < 1, 1, FILL(m2, 1)): FILL
+// replaces missing RequestCount data points with 1, and IF bumps any value
+// below 1 up to 1. Sustained 5XX responses with zero routed requests thus
+// evaluate as a 100% error rate and still alarm instead of producing NaN.
+
+locals {
+  elb_5xx_error_rate_alerts    = { for k, v in local.alb_map : k => v if v.alert_thresholds.elb_5xx_error_rate.enabled }
+  target_5xx_error_rate_alerts = { for k, v in local.alb_map : k => v if v.alert_thresholds.target_5xx_error_rate.enabled }
+}
+
+resource "aws_cloudwatch_metric_alarm" "elb_5xx_error_rate" {
+  for_each            = local.elb_5xx_error_rate_alerts
+  alarm_name          = "${var.customer_prefix}-elb-5xx-error-rate-${each.value.name}"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = tostring(each.value.alert_thresholds.elb_5xx_error_rate.evaluation_periods)
+  threshold           = each.value.alert_thresholds.elb_5xx_error_rate.threshold_percent
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "Percentage of requests receiving an ELB-generated 5XX response (HTTPCode_ELB_5XX_Count / RequestCount, with the denominator floored at 1) exceeded ${each.value.alert_thresholds.elb_5xx_error_rate.threshold_percent}% on load balancer \"${each.value.name}\". Either the lb cannot talk with the Fleet backend target or Fleet is returning an error."
+  alarm_actions       = lookup(var.sns_topic_arns_map, "elb_5xx_error_rate", var.default_sns_topic_arns)
+  ok_actions          = lookup(var.sns_topic_arns_map, "elb_5xx_error_rate", var.default_sns_topic_arns)
+
+  metric_query {
+    id          = "e1"
+    expression  = "m1 / IF(FILL(m2, 1) < 1, 1, FILL(m2, 1)) * 100"
+    label       = "ELB 5XX error rate (%)"
+    return_data = "true"
+  }
+
+  metric_query {
+    id          = "m1"
+    return_data = "false"
+    metric {
+      metric_name = "HTTPCode_ELB_5XX_Count"
+      namespace   = "AWS/ApplicationELB"
+      period      = tostring(each.value.alert_thresholds.elb_5xx_error_rate.period)
+      stat        = "Sum"
+      unit        = "Count"
+
+      dimensions = {
+        LoadBalancer = each.value.arn_suffix
+      }
+    }
+  }
+
+  metric_query {
+    id          = "m2"
+    return_data = "false"
+    metric {
+      metric_name = "RequestCount"
+      namespace   = "AWS/ApplicationELB"
+      period      = tostring(each.value.alert_thresholds.elb_5xx_error_rate.period)
+      stat        = "Sum"
+      unit        = "Count"
+
+      dimensions = {
+        LoadBalancer = each.value.arn_suffix
+      }
+    }
+  }
+}
+
+resource "aws_cloudwatch_metric_alarm" "target_5xx_error_rate" {
+  for_each            = local.target_5xx_error_rate_alerts
+  alarm_name          = "${var.customer_prefix}-target-5xx-error-rate-${each.value.name}"
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = tostring(each.value.alert_thresholds.target_5xx_error_rate.evaluation_periods)
+  threshold           = each.value.alert_thresholds.target_5xx_error_rate.threshold_percent
+  treat_missing_data  = "notBreaching"
+  alarm_description   = "Percentage of requests receiving a target-generated 5XX response (HTTPCode_Target_5XX_Count / RequestCount, with the denominator floored at 1) exceeded ${each.value.alert_thresholds.target_5xx_error_rate.threshold_percent}% on load balancer \"${each.value.name}\". The Fleet backend is returning errors."
+  alarm_actions       = lookup(var.sns_topic_arns_map, "target_5xx_error_rate", var.default_sns_topic_arns)
+  ok_actions          = lookup(var.sns_topic_arns_map, "target_5xx_error_rate", var.default_sns_topic_arns)
+
+  metric_query {
+    id          = "e1"
+    expression  = "m1 / IF(FILL(m2, 1) < 1, 1, FILL(m2, 1)) * 100"
+    label       = "Target 5XX error rate (%)"
+    return_data = "true"
+  }
+
+  metric_query {
+    id          = "m1"
+    return_data = "false"
+    metric {
+      metric_name = "HTTPCode_Target_5XX_Count"
+      namespace   = "AWS/ApplicationELB"
+      period      = tostring(each.value.alert_thresholds.target_5xx_error_rate.period)
+      stat        = "Sum"
+      unit        = "Count"
+
+      dimensions = {
+        LoadBalancer = each.value.arn_suffix
+      }
+    }
+  }
+
+  metric_query {
+    id          = "m2"
+    return_data = "false"
+    metric {
+      metric_name = "RequestCount"
+      namespace   = "AWS/ApplicationELB"
+      period      = tostring(each.value.alert_thresholds.target_5xx_error_rate.period)
+      stat        = "Sum"
+      unit        = "Count"
+
+      dimensions = {
+        LoadBalancer = each.value.arn_suffix
+      }
+    }
+  }
+}
+
 
 // Elasticache (redis) alerts https://docs.aws.amazon.com/AmazonElastiCache/latest/red-ug/CacheMetrics.WhichShouldIMonitor.html
 resource "aws_cloudwatch_metric_alarm" "redis_cpu" {
@@ -240,15 +386,15 @@ resource "aws_cloudwatch_metric_alarm" "redis_cpu" {
   alarm_name          = "redis-cpu-utilization-${each.key}-${var.customer_prefix}"
   alarm_description   = "Redis cluster CPU utilization node ${each.key}"
   comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = tostring(var.alert_thresholds.redis_cpu.evaluation_periods)
   metric_name         = "CPUUtilization"
   namespace           = "AWS/ElastiCache"
-  period              = "300"
+  period              = tostring(var.alert_thresholds.redis_cpu.period)
   statistic           = "Average"
   alarm_actions       = lookup(var.sns_topic_arns_map, "redis_cpu_utilization", var.default_sns_topic_arns)
   ok_actions          = lookup(var.sns_topic_arns_map, "redis_cpu_utilization", var.default_sns_topic_arns)
 
-  threshold = "70"
+  threshold = tostring(var.alert_thresholds.redis_cpu.threshold)
 
   dimensions = {
     CacheClusterId = each.key
@@ -261,15 +407,15 @@ resource "aws_cloudwatch_metric_alarm" "redis_cpu_engine_utilization" {
   alarm_name          = "redis-cpu-engine-utilization-${each.key}-${var.customer_prefix}"
   alarm_description   = "Redis cluster CPU Engine utilization node ${each.key}"
   comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = tostring(var.alert_thresholds.redis_cpu_engine.evaluation_periods)
   metric_name         = "EngineCPUUtilization"
   namespace           = "AWS/ElastiCache"
-  period              = "300"
+  period              = tostring(var.alert_thresholds.redis_cpu_engine.period)
   statistic           = "Average"
   alarm_actions       = lookup(var.sns_topic_arns_map, "redis_cpu_engine_utilization", var.default_sns_topic_arns)
   ok_actions          = lookup(var.sns_topic_arns_map, "redis_cpu_engine_utilization", var.default_sns_topic_arns)
 
-  threshold = "25"
+  threshold = tostring(var.alert_thresholds.redis_cpu_engine.threshold)
 
   dimensions = {
     CacheClusterId = each.key
@@ -282,15 +428,15 @@ resource "aws_cloudwatch_metric_alarm" "redis-database-memory-percentage" {
   alarm_name          = "redis-database-memory-percentage-${each.key}-${var.customer_prefix}"
   alarm_description   = "Percentage of the memory available for the cluster that is in use. This is calculated using used_memory/maxmemory."
   comparison_operator = "GreaterThanThreshold"
-  evaluation_periods  = "1"
+  evaluation_periods  = tostring(var.alert_thresholds.redis_memory.evaluation_periods)
   metric_name         = "DatabaseMemoryUsagePercentage"
   namespace           = "AWS/ElastiCache"
-  period              = "300"
+  period              = tostring(var.alert_thresholds.redis_memory.period)
   statistic           = "Average"
   alarm_actions       = lookup(var.sns_topic_arns_map, "redis_database_memory_percentage", var.default_sns_topic_arns)
   ok_actions          = lookup(var.sns_topic_arns_map, "redis_database_memory_percentage", var.default_sns_topic_arns)
 
-  threshold = "80"
+  threshold = tostring(var.alert_thresholds.redis_memory.threshold)
 
   dimensions = {
     CacheClusterId = each.key
@@ -372,9 +518,9 @@ resource "aws_cloudwatch_metric_alarm" "acm_certificate_expired" {
   count               = var.acm_certificate_arn == null ? 0 : 1
   alarm_name          = "acm-cert-expiry-${var.customer_prefix}"
   comparison_operator = "LessThanThreshold"
-  evaluation_periods  = "1"
-  period              = "86400" // 1 day in seconds
-  threshold           = 30      // days
+  evaluation_periods  = tostring(var.alert_thresholds.acm_cert_expiry.evaluation_periods)
+  period              = tostring(var.alert_thresholds.acm_cert_expiry.period)
+  threshold           = var.alert_thresholds.acm_cert_expiry.threshold
   statistic           = "Average"
   namespace           = "AWS/CertificateManager"
   metric_name         = "DaysToExpiry"
@@ -526,7 +672,7 @@ resource "aws_iam_role_policy_attachment" "cron_monitoring_lambda" {
 resource "aws_iam_role_policy_attachment" "cron_monitoring_lambda_managed" {
   count      = var.cron_monitoring == null ? 0 : 1
   role       = aws_iam_role.cron_monitoring_lambda[0].id
-  policy_arn = "arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
+  policy_arn = "arn:${data.aws_partition.current.partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"
 }
 
 resource "aws_iam_policy" "cron_monitoring_lambda" {

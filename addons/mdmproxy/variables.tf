@@ -55,7 +55,7 @@ variable "config" {
         ipv6_cidr_blocks = optional(list(string), [])
         security_groups  = optional(list(string), [])
         prefix_list_ids  = optional(list(string), [])
-      }), {
+        }), {
         cidr_blocks      = []
         ipv6_cidr_blocks = []
         security_groups  = []
@@ -78,7 +78,7 @@ variable "alb_config" {
     egress_ipv6_cidrs    = optional(list(string), ["::/0"])
     extra_target_groups  = optional(any, [])
     https_listener_rules = optional(any, [])
-    tls_policy           = optional(string, "ELBSecurityPolicy-TLS13-1-2-2021-06")
+    tls_policy           = optional(string, "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09")
     idle_timeout         = optional(number, 905)
   })
 }

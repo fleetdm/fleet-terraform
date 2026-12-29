@@ -60,7 +60,7 @@ locals {
       effect = "Allow"
       principals = {
         type        = "Service"
-        identifiers = ["logs.${data.aws_region.current.id}.amazonaws.com"]
+        identifiers = ["logs.${data.aws_region.current.region}.amazonaws.com"]
       }
       actions = [
         "kms:Encrypt*",
@@ -191,6 +191,8 @@ resource "aws_ecs_service" "fleet" {
   deployment_minimum_healthy_percent = 100
   deployment_maximum_percent         = 200
   health_check_grace_period_seconds  = 30
+  propagate_tags                     = "SERVICE"
+  enable_ecs_managed_tags            = true
 
   dynamic "load_balancer" {
     for_each = local.load_balancers
@@ -252,7 +254,7 @@ resource "aws_ecs_task_definition" "backend" {
             logDriver = "awslogs"
             options = {
               awslogs-group         = var.fleet_config.awslogs.create == true ? aws_cloudwatch_log_group.main[0].name : var.fleet_config.awslogs.name
-              awslogs-region        = var.fleet_config.awslogs.create == true ? data.aws_region.current.id : var.fleet_config.awslogs.region
+              awslogs-region        = var.fleet_config.awslogs.create == true ? data.aws_region.current.region : var.fleet_config.awslogs.region
               awslogs-stream-prefix = var.fleet_config.awslogs.prefix
             }
           }
@@ -328,6 +330,9 @@ resource "aws_ecs_task_definition" "backend" {
         },
         var.fleet_config.command != null ? {
           command = var.fleet_config.command
+        } : {},
+        var.fleet_config.linux_parameters != null ? {
+          linuxParameters = var.fleet_config.linux_parameters
         } : {}
       )
   ], var.fleet_config.sidecars))
@@ -781,7 +786,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "software_installers" {
   rule {
     id = "expire-noncurrent-versions"
     noncurrent_version_expiration {
-      noncurrent_days = 30
+      noncurrent_days = var.fleet_config.software_installers.noncurrent_version_expiration_days
+    }
+    # Removes delete markers left behind once their last noncurrent version expires
+    expiration {
+      expired_object_delete_marker = true
     }
     status = "Enabled"
     filter {}
@@ -807,4 +816,54 @@ resource "aws_s3_bucket_public_access_block" "software_installers" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+}
+
+data "aws_iam_policy_document" "software_installers_bucket_policy" {
+  count = var.fleet_config.software_installers.create_bucket == true ? 1 : 0
+
+  statement {
+    sid     = "DenyNonHTTPS"
+    effect  = "Deny"
+    actions = ["s3:*"]
+    resources = [
+      aws_s3_bucket.software_installers[0].arn,
+      "${aws_s3_bucket.software_installers[0].arn}/*",
+    ]
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  dynamic "statement" {
+    for_each = var.fleet_config.software_installers.cloudfront_distribution_arn != null ? [1] : []
+    content {
+      sid     = "AllowCloudFrontServicePrincipalReadOnly"
+      effect  = "Allow"
+      actions = ["s3:GetObject"]
+      resources = [
+        "${aws_s3_bucket.software_installers[0].arn}/*",
+      ]
+      principals {
+        type        = "Service"
+        identifiers = ["cloudfront.amazonaws.com"]
+      }
+      condition {
+        test     = "StringEquals"
+        variable = "AWS:SourceArn"
+        values   = [var.fleet_config.software_installers.cloudfront_distribution_arn]
+      }
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "software_installers" {
+  count  = var.fleet_config.software_installers.create_bucket == true ? 1 : 0
+  bucket = aws_s3_bucket.software_installers[0].id
+  policy = data.aws_iam_policy_document.software_installers_bucket_policy[0].json
 }

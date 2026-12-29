@@ -40,8 +40,9 @@ variable "fleet_config" {
     cpu                          = optional(number, 512)
     pid_mode                     = optional(string, null)
     command                      = optional(list(string), null)
+    linux_parameters             = optional(any, null)
     private_key_delivery_method  = optional(string, "ecs")
-    image                        = optional(string, "fleetdm/fleet:v4.84.1")
+    image                        = optional(string, "fleetdm/fleet:v5.0.0")
     family                       = optional(string, "fleet")
     sidecars                     = optional(list(any), [])
     depends_on                   = optional(list(any), [])
@@ -202,8 +203,9 @@ variable "fleet_config" {
     cpu                          = 256
     pid_mode                     = null
     command                      = null
+    linux_parameters             = null
     private_key_delivery_method  = "ecs"
-    image                        = "fleetdm/fleet:v4.84.1"
+    image                        = "fleetdm/fleet:v5.0.0"
     family                       = "fleet"
     sidecars                     = []
     depends_on                   = []
@@ -371,17 +373,4 @@ variable "fleet_config" {
     )
     error_message = "fleet_config.software_installers.extra_kms_policies can be set only when byo-ecs is creating the software installers CMK."
   }
-}
-
-variable "migration_config" {
-  type = object({
-    mem = number
-    cpu = number
-  })
-  default = {
-    mem = 2048
-    cpu = 1024
-  }
-  description = "The configuration object for Fleet's migration task."
-  nullable    = false
 }

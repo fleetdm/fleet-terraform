@@ -23,7 +23,7 @@ locals {
       effect = "Allow"
       principals = {
         type        = "Service"
-        identifiers = ["logs.${data.aws_region.current.id}.amazonaws.com"]
+        identifiers = ["logs.${data.aws_region.current.region}.amazonaws.com"]
       }
       actions = [
         "kms:Encrypt*",
@@ -143,29 +143,54 @@ module "vpc" {
   name = var.vpc.name
   cidr = var.vpc.cidr
 
-  azs                                       = var.vpc.azs
-  private_subnets                           = var.vpc.private_subnets
-  public_subnets                            = var.vpc.public_subnets
-  database_subnets                          = var.vpc.database_subnets
-  elasticache_subnets                       = var.vpc.elasticache_subnets
-  create_database_subnet_group              = var.vpc.create_database_subnet_group
-  create_database_subnet_route_table        = var.vpc.create_database_subnet_route_table
-  create_elasticache_subnet_group           = var.vpc.create_elasticache_subnet_group
-  create_elasticache_subnet_route_table     = var.vpc.create_elasticache_subnet_route_table
-  enable_vpn_gateway                        = var.vpc.enable_vpn_gateway
-  one_nat_gateway_per_az                    = var.vpc.one_nat_gateway_per_az
-  single_nat_gateway                        = var.vpc.single_nat_gateway
-  enable_nat_gateway                        = var.vpc.enable_nat_gateway
-  enable_flow_log                           = var.vpc.enable_flow_log
-  create_flow_log_cloudwatch_log_group      = var.vpc.create_flow_log_cloudwatch_log_group
-  create_flow_log_cloudwatch_iam_role       = var.vpc.create_flow_log_cloudwatch_iam_role
-  flow_log_max_aggregation_interval         = var.vpc.flow_log_max_aggregation_interval
-  flow_log_cloudwatch_log_group_name_prefix = var.vpc.flow_log_cloudwatch_log_group_name_prefix
-  flow_log_cloudwatch_log_group_name_suffix = var.vpc.flow_log_cloudwatch_log_group_name_suffix
-  flow_log_cloudwatch_log_group_kms_key_id  = local.vpc_flow_log_cloudwatch_log_group_kms_key_arn
-  vpc_flow_log_tags                         = var.vpc.vpc_flow_log_tags
-  enable_dns_hostnames                      = var.vpc.enable_dns_hostnames
-  enable_dns_support                        = var.vpc.enable_dns_support
+  azs                                             = var.vpc.azs
+  private_subnets                                 = var.vpc.private_subnets
+  public_subnets                                  = var.vpc.public_subnets
+  database_subnets                                = var.vpc.database_subnets
+  elasticache_subnets                             = var.vpc.elasticache_subnets
+  create_database_subnet_group                    = var.vpc.create_database_subnet_group
+  create_database_subnet_route_table              = var.vpc.create_database_subnet_route_table
+  create_elasticache_subnet_group                 = var.vpc.create_elasticache_subnet_group
+  create_elasticache_subnet_route_table           = var.vpc.create_elasticache_subnet_route_table
+  enable_vpn_gateway                              = var.vpc.enable_vpn_gateway
+  one_nat_gateway_per_az                          = var.vpc.one_nat_gateway_per_az
+  single_nat_gateway                              = var.vpc.single_nat_gateway
+  enable_nat_gateway                              = var.vpc.enable_nat_gateway
+  enable_flow_log                                 = var.vpc.enable_flow_log
+  create_flow_log_cloudwatch_log_group            = var.vpc.create_flow_log_cloudwatch_log_group
+  create_flow_log_cloudwatch_iam_role             = var.vpc.create_flow_log_cloudwatch_iam_role
+  flow_log_max_aggregation_interval               = var.vpc.flow_log_max_aggregation_interval
+  flow_log_destination_type                       = var.vpc.flow_log_destination_type
+  flow_log_destination_arn                        = var.vpc.flow_log_destination_arn
+  flow_log_traffic_type                           = var.vpc.flow_log_traffic_type
+  flow_log_file_format                            = var.vpc.flow_log_file_format
+  flow_log_hive_compatible_partitions             = var.vpc.flow_log_hive_compatible_partitions
+  flow_log_per_hour_partition                     = var.vpc.flow_log_per_hour_partition
+  flow_log_cloudwatch_log_group_name_prefix       = var.vpc.flow_log_cloudwatch_log_group_name_prefix
+  flow_log_cloudwatch_log_group_name_suffix       = var.vpc.flow_log_cloudwatch_log_group_name_suffix
+  flow_log_cloudwatch_log_group_retention_in_days = var.vpc.flow_log_cloudwatch_log_group_retention_in_days
+  flow_log_cloudwatch_log_group_kms_key_id        = local.vpc_flow_log_cloudwatch_log_group_kms_key_arn
+  vpc_flow_log_tags                               = var.vpc.vpc_flow_log_tags
+  enable_dns_hostnames                            = var.vpc.enable_dns_hostnames
+  enable_dns_support                              = var.vpc.enable_dns_support
+
+  manage_default_network_acl  = var.vpc.manage_default_network_acl
+  default_network_acl_ingress = var.vpc.default_network_acl_ingress
+  default_network_acl_egress  = var.vpc.default_network_acl_egress
+}
+
+# Without this, S3 traffic from the private subnets (software installers,
+# carves, ECR image layers) is billed as NAT gateway data processing.
+resource "aws_vpc_endpoint" "s3" {
+  count             = var.vpc.enable_s3_gateway_endpoint == true ? 1 : 0
+  vpc_id            = module.vpc.vpc_id
+  service_name      = "com.amazonaws.${data.aws_region.current.region}.s3"
+  vpc_endpoint_type = "Gateway"
+  route_table_ids   = module.vpc.private_route_table_ids
+
+  tags = {
+    Name = "${var.vpc.name}-s3"
+  }
 }
 
 module "byo-vpc" {
@@ -177,15 +202,23 @@ module "byo-vpc" {
       subnets = module.vpc.private_subnets
     }
   }
-  rds_config = merge(var.rds_config, {
-    subnets = module.vpc.database_subnets
-  })
-  redis_config = merge(var.redis_config, {
-    subnets                       = module.vpc.elasticache_subnets
-    allowed_cidrs                 = module.vpc.private_subnets_cidr_blocks
-    elasticache_subnet_group_name = module.vpc.elasticache_subnet_group_name
-    availability_zones            = var.vpc.azs
-  })
+  rds_configs = {
+    for config_name, config in(var.rds_configs != null ? var.rds_configs : { current = var.rds_config }) :
+    config_name => merge(config, {
+      subnets = module.vpc.database_subnets
+    })
+  }
+  active_rds_config_name = var.active_rds_config_name
+  redis_configs = {
+    for config_name, config in(var.redis_configs != null ? var.redis_configs : { current = var.redis_config }) :
+    config_name => merge(config, {
+      subnets                       = module.vpc.elasticache_subnets
+      allowed_cidrs                 = module.vpc.private_subnets_cidr_blocks
+      elasticache_subnet_group_name = module.vpc.elasticache_subnet_group_name
+      availability_zones            = var.vpc.azs
+    })
+  }
+  active_redis_config_name = var.active_redis_config_name
   alb_config = merge(var.alb_config, {
     subnets         = module.vpc.public_subnets
     certificate_arn = var.certificate_arn

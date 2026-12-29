@@ -26,6 +26,28 @@ variable "albs" {
           period    = number
           threshold = number
         })
+        elb_5xx_error_rate = optional(object({
+          enabled            = optional(bool, true)
+          threshold_percent  = optional(number, 1.5)
+          period             = optional(number, 300)
+          evaluation_periods = optional(number, 2)
+          }), {
+          enabled            = true
+          threshold_percent  = 1.5
+          period             = 300
+          evaluation_periods = 2
+        })
+        target_5xx_error_rate = optional(object({
+          enabled            = optional(bool, true)
+          threshold_percent  = optional(number, 1.5)
+          period             = optional(number, 300)
+          evaluation_periods = optional(number, 2)
+          }), {
+          enabled            = true
+          threshold_percent  = 1.5
+          period             = 300
+          evaluation_periods = 2
+        })
       }),
       {
         HTTPCode_ELB_5XX_Count = {
@@ -78,6 +100,112 @@ variable "log_monitoring" {
     threshold          = number
   }))
   default = {}
+}
+
+variable "alert_thresholds" {
+  description = "CloudWatch alarm threshold overrides. Each alarm type is optional; omitted fields use the defaults below."
+  type = object({
+    rds_cpu = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 80
+      period             = 300
+      evaluation_periods = 1
+    })
+    rds_aas = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 1
+      period             = 300
+      evaluation_periods = 1
+    })
+    redis_cpu = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 70
+      period             = 300
+      evaluation_periods = 1
+    })
+    redis_cpu_engine = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 25
+      period             = 300
+      evaluation_periods = 1
+    })
+    redis_memory = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 80
+      period             = 300
+      evaluation_periods = 1
+    })
+    acm_cert_expiry = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 30
+      period             = 86400
+      evaluation_periods = 1
+    })
+    alb_healthyhosts = optional(object({
+      threshold          = number
+      period             = number
+      evaluation_periods = number
+      }), {
+      threshold          = 1
+      period             = 60
+      evaluation_periods = 1
+    })
+  })
+  default = {
+    rds_cpu = {
+      threshold          = 80
+      period             = 300
+      evaluation_periods = 1
+    }
+    rds_aas = {
+      threshold          = 1
+      period             = 300
+      evaluation_periods = 1
+    }
+    redis_cpu = {
+      threshold          = 70
+      period             = 300
+      evaluation_periods = 1
+    }
+    redis_cpu_engine = {
+      threshold          = 25
+      period             = 300
+      evaluation_periods = 1
+    }
+    redis_memory = {
+      threshold          = 80
+      period             = 300
+      evaluation_periods = 1
+    }
+    acm_cert_expiry = {
+      threshold          = 30
+      period             = 86400
+      evaluation_periods = 1
+    }
+    alb_healthyhosts = {
+      threshold          = 1
+      period             = 60
+      evaluation_periods = 1
+    }
+  }
 }
 
 variable "cron_monitoring" {

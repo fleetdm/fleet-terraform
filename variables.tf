@@ -8,22 +8,30 @@ variable "vpc" {
     database_subnets    = optional(list(string), ["10.10.21.0/24", "10.10.22.0/24", "10.10.23.0/24"])
     elasticache_subnets = optional(list(string), ["10.10.31.0/24", "10.10.32.0/24", "10.10.33.0/24"])
 
-    create_database_subnet_group              = optional(bool, false)
-    create_database_subnet_route_table        = optional(bool, true)
-    create_elasticache_subnet_group           = optional(bool, true)
-    create_elasticache_subnet_route_table     = optional(bool, true)
-    enable_vpn_gateway                        = optional(bool, false)
-    one_nat_gateway_per_az                    = optional(bool, false)
-    single_nat_gateway                        = optional(bool, true)
-    enable_nat_gateway                        = optional(bool, true)
-    enable_dns_hostnames                      = optional(bool, false)
-    enable_dns_support                        = optional(bool, true)
-    enable_flow_log                           = optional(bool, false)
-    create_flow_log_cloudwatch_log_group      = optional(bool, false)
-    create_flow_log_cloudwatch_iam_role       = optional(bool, false)
-    flow_log_max_aggregation_interval         = optional(number, 600)
-    flow_log_cloudwatch_log_group_name_prefix = optional(string, "/aws/vpc-flow-log/")
-    flow_log_cloudwatch_log_group_name_suffix = optional(string, "")
+    create_database_subnet_group                    = optional(bool, false)
+    create_database_subnet_route_table              = optional(bool, true)
+    create_elasticache_subnet_group                 = optional(bool, true)
+    create_elasticache_subnet_route_table           = optional(bool, true)
+    enable_vpn_gateway                              = optional(bool, false)
+    one_nat_gateway_per_az                          = optional(bool, false)
+    single_nat_gateway                              = optional(bool, true)
+    enable_nat_gateway                              = optional(bool, true)
+    enable_s3_gateway_endpoint                      = optional(bool, true)
+    enable_dns_hostnames                            = optional(bool, false)
+    enable_dns_support                              = optional(bool, true)
+    enable_flow_log                                 = optional(bool, false)
+    create_flow_log_cloudwatch_log_group            = optional(bool, false)
+    create_flow_log_cloudwatch_iam_role             = optional(bool, false)
+    flow_log_max_aggregation_interval               = optional(number, 600)
+    flow_log_destination_type                       = optional(string, "cloud-watch-logs")
+    flow_log_destination_arn                        = optional(string, "")
+    flow_log_traffic_type                           = optional(string, "ALL")
+    flow_log_file_format                            = optional(string, null)
+    flow_log_hive_compatible_partitions             = optional(bool, false)
+    flow_log_per_hour_partition                     = optional(bool, false)
+    flow_log_cloudwatch_log_group_name_prefix       = optional(string, "/aws/vpc-flow-log/")
+    flow_log_cloudwatch_log_group_name_suffix       = optional(string, "")
+    flow_log_cloudwatch_log_group_retention_in_days = optional(number, 365)
     flow_log_cloudwatch_log_group_kms = optional(object({
       cmk_enabled        = optional(bool, false)
       kms_key_arn        = optional(string, null)
@@ -36,6 +44,42 @@ variable "vpc" {
       extra_kms_policies = []
     })
     vpc_flow_log_tags = optional(map(string), {})
+
+    manage_default_network_acl = optional(bool, true)
+    default_network_acl_ingress = optional(list(map(string)), [
+      {
+        rule_no    = 100
+        action     = "allow"
+        from_port  = 0
+        to_port    = 0
+        protocol   = "-1"
+        cidr_block = "0.0.0.0/0"
+      },
+      {
+        rule_no         = 101
+        action          = "allow"
+        from_port       = 0
+        to_port         = 0
+        protocol        = "-1"
+        ipv6_cidr_block = "::/0"
+    }])
+    default_network_acl_egress = optional(list(map(string)), [
+      {
+        rule_no    = 100
+        action     = "allow"
+        from_port  = 0
+        to_port    = 0
+        protocol   = "-1"
+        cidr_block = "0.0.0.0/0"
+      },
+      {
+        rule_no         = 101
+        action          = "allow"
+        from_port       = 0
+        to_port         = 0
+        protocol        = "-1"
+        ipv6_cidr_block = "::/0"
+    }])
   })
   default = {
     name                = "fleet"
@@ -46,22 +90,30 @@ variable "vpc" {
     database_subnets    = ["10.10.21.0/24", "10.10.22.0/24", "10.10.23.0/24"]
     elasticache_subnets = ["10.10.31.0/24", "10.10.32.0/24", "10.10.33.0/24"]
 
-    create_database_subnet_group              = false
-    create_database_subnet_route_table        = true
-    create_elasticache_subnet_group           = true
-    create_elasticache_subnet_route_table     = true
-    enable_vpn_gateway                        = false
-    one_nat_gateway_per_az                    = false
-    single_nat_gateway                        = true
-    enable_nat_gateway                        = true
-    enable_dns_hostnames                      = false
-    enable_dns_support                        = true
-    enable_flow_log                           = false
-    create_flow_log_cloudwatch_log_group      = false
-    create_flow_log_cloudwatch_iam_role       = false
-    flow_log_max_aggregation_interval         = 600
-    flow_log_cloudwatch_log_group_name_prefix = "/aws/vpc-flow-log/"
-    flow_log_cloudwatch_log_group_name_suffix = ""
+    create_database_subnet_group                    = false
+    create_database_subnet_route_table              = true
+    create_elasticache_subnet_group                 = true
+    create_elasticache_subnet_route_table           = true
+    enable_vpn_gateway                              = false
+    one_nat_gateway_per_az                          = false
+    single_nat_gateway                              = true
+    enable_nat_gateway                              = true
+    enable_s3_gateway_endpoint                      = true
+    enable_dns_hostnames                            = false
+    enable_dns_support                              = true
+    enable_flow_log                                 = false
+    create_flow_log_cloudwatch_log_group            = false
+    create_flow_log_cloudwatch_iam_role             = false
+    flow_log_max_aggregation_interval               = 600
+    flow_log_destination_type                       = "cloud-watch-logs"
+    flow_log_destination_arn                        = ""
+    flow_log_traffic_type                           = "ALL"
+    flow_log_file_format                            = null
+    flow_log_hive_compatible_partitions             = false
+    flow_log_per_hour_partition                     = false
+    flow_log_cloudwatch_log_group_name_prefix       = "/aws/vpc-flow-log/"
+    flow_log_cloudwatch_log_group_name_suffix       = ""
+    flow_log_cloudwatch_log_group_retention_in_days = 365
     flow_log_cloudwatch_log_group_kms = {
       cmk_enabled        = false
       kms_key_arn        = null
@@ -69,6 +121,42 @@ variable "vpc" {
       extra_kms_policies = []
     }
     vpc_flow_log_tags = {}
+
+    manage_default_network_acl = true
+    default_network_acl_ingress = [
+      {
+        rule_no    = 100
+        action     = "allow"
+        from_port  = 0
+        to_port    = 0
+        protocol   = "-1"
+        cidr_block = "0.0.0.0/0"
+      },
+      {
+        rule_no         = 101
+        action          = "allow"
+        from_port       = 0
+        to_port         = 0
+        protocol        = "-1"
+        ipv6_cidr_block = "::/0"
+    }]
+    default_network_acl_egress = [
+      {
+        rule_no    = 100
+        action     = "allow"
+        from_port  = 0
+        to_port    = 0
+        protocol   = "-1"
+        cidr_block = "0.0.0.0/0"
+      },
+      {
+        rule_no         = 101
+        action          = "allow"
+        from_port       = 0
+        to_port         = 0
+        protocol        = "-1"
+        ipv6_cidr_block = "::/0"
+    }]
   }
   validation {
     condition = (
@@ -185,7 +273,7 @@ variable "rds_config" {
       }
     })
     cloudwatch_log_group = optional(object({
-      retention_in_days = optional(number, null)
+      retention_in_days = optional(number, 365)
       skip_destroy      = optional(bool, false)
       kms = optional(object({
         cmk_enabled        = optional(bool, false)
@@ -199,7 +287,7 @@ variable "rds_config" {
         extra_kms_policies = []
       })
       }), {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -208,16 +296,19 @@ variable "rds_config" {
         extra_kms_policies = []
       }
     })
-    master_username          = optional(string, "fleet")
-    snapshot_identifier      = optional(string)
-    cluster_tags             = optional(map(string), {})
-    skip_final_snapshot      = optional(bool, true)
-    backup_retention_period  = optional(number, 7)
-    replicas                 = optional(number, 2)
-    serverless               = optional(bool, false)
-    serverless_min_capacity  = optional(number, 2)
-    serverless_max_capacity  = optional(number, 10)
-    restore_to_point_in_time = optional(map(string), {})
+    master_username              = optional(string, "fleet")
+    database_name                = optional(string, "fleet")
+    snapshot_identifier          = optional(string)
+    cluster_tags                 = optional(map(string), {})
+    preferred_maintenance_window = optional(string, "thu:23:00-fri:00:00")
+    skip_final_snapshot          = optional(bool, true)
+    backup_retention_period      = optional(number, 7)
+    replicas                     = optional(number, 2)
+    serverless                   = optional(bool, false)
+    serverless_min_capacity      = optional(number, 2)
+    serverless_max_capacity      = optional(number, 10)
+    restore_to_point_in_time     = optional(map(string), {})
+    storage_type                 = optional(string)
   })
   default = {
     name                            = "fleet"
@@ -259,7 +350,7 @@ variable "rds_config" {
       }
     }
     cloudwatch_log_group = {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -268,42 +359,204 @@ variable "rds_config" {
         extra_kms_policies = []
       }
     }
-    master_username          = "fleet"
-    snapshot_identifier      = null
-    cluster_tags             = {}
-    skip_final_snapshot      = true
-    backup_retention_period  = 7
-    replicas                 = 2
-    serverless               = false
-    serverless_min_capacity  = 2
-    serverless_max_capacity  = 10
-    restore_to_point_in_time = {}
+    master_username              = "fleet"
+    database_name                = "fleet"
+    snapshot_identifier          = null
+    cluster_tags                 = {}
+    preferred_maintenance_window = "thu:23:00-fri:00:00"
+    skip_final_snapshot          = true
+    backup_retention_period      = 7
+    replicas                     = 2
+    serverless                   = false
+    serverless_min_capacity      = 2
+    serverless_max_capacity      = 10
+    restore_to_point_in_time     = {}
+    storage_type                 = null
   }
-  description = "The config for the terraform-aws-modules/rds-aurora/aws module"
+  description = "The config for the terraform-aws-modules/rds-aurora/aws module. Deprecated: use rds_configs instead."
   nullable    = false
   validation {
-    condition     = var.rds_config.backtrack_window == null || (var.rds_config.backtrack_window >= 0 && var.rds_config.backtrack_window <= 259200)
+    condition     = var.rds_configs != null || var.rds_config.backtrack_window == null || (var.rds_config.backtrack_window >= 0 && var.rds_config.backtrack_window <= 259200)
     error_message = "rds_config.backtrack_window must be null or between 0 and 259200 seconds."
   }
   validation {
-    condition     = var.rds_config.observability.database_insights_mode == null || contains(["standard", "advanced"], var.rds_config.observability.database_insights_mode)
+    condition     = var.rds_configs != null || var.rds_config.storage_type == null || contains(["aurora", "aurora-iopt1"], var.rds_config.storage_type)
+    error_message = "rds_config.storage_type must be null, \"aurora\", or \"aurora-iopt1\"."
+  }
+  validation {
+    condition     = var.rds_configs != null || var.rds_config.observability.database_insights_mode == null || contains(["standard", "advanced"], var.rds_config.observability.database_insights_mode)
     error_message = "rds_config.observability.database_insights_mode must be null, \"standard\", or \"advanced\"."
   }
   validation {
-    condition     = var.rds_config.observability.database_insights_mode != "advanced" || var.rds_config.observability.performance_insights_enabled == true
+    condition     = var.rds_configs != null || var.rds_config.observability.database_insights_mode != "advanced" || var.rds_config.observability.performance_insights_enabled == true
     error_message = "rds_config.observability.performance_insights_enabled must be true when database_insights_mode is \"advanced\"."
   }
   validation {
-    condition     = var.rds_config.observability.database_insights_mode != "advanced" || var.rds_config.monitoring_interval > 0
+    condition     = var.rds_configs != null || var.rds_config.observability.database_insights_mode != "advanced" || var.rds_config.monitoring_interval > 0
     error_message = "rds_config.monitoring_interval must be greater than 0 when database_insights_mode is \"advanced\"."
   }
   validation {
-    condition     = var.rds_config.observability.database_insights_mode != "advanced" || var.rds_config.observability.retention_period == null || var.rds_config.observability.retention_period >= 465
+    condition     = var.rds_configs != null || var.rds_config.observability.database_insights_mode != "advanced" || var.rds_config.observability.retention_period == null || var.rds_config.observability.retention_period >= 465
     error_message = "rds_config.observability.retention_period must be at least 465 when database_insights_mode is \"advanced\"."
   }
   validation {
-    condition     = var.rds_config.observability.performance_insights_enabled == true || (var.rds_config.observability.database_insights_mode == null && var.rds_config.observability.kms.cmk_enabled == false && var.rds_config.observability.kms.kms_key_arn == null)
+    condition     = var.rds_configs != null || var.rds_config.observability.performance_insights_enabled == true || (var.rds_config.observability.database_insights_mode == null && var.rds_config.observability.kms.cmk_enabled == false && var.rds_config.observability.kms.kms_key_arn == null)
     error_message = "When performance_insights_enabled is false, database_insights_mode must be null and observability KMS must be disabled."
+  }
+}
+
+variable "rds_configs" {
+  description = "Map of named Aurora cluster configurations for blue-green cutovers. When set, rds_config is ignored."
+  type = map(object({
+    name                            = optional(string, "fleet")
+    engine_version                  = optional(string, "8.0.mysql_aurora.3.08.2")
+    instance_class                  = optional(string, "db.t4g.large")
+    subnets                         = optional(list(string), [])
+    allowed_security_groups         = optional(list(string), [])
+    allowed_cidr_blocks             = optional(list(string), [])
+    apply_immediately               = optional(bool, true)
+    monitoring_interval             = optional(number, 10)
+    backtrack_window                = optional(number, null)
+    db_parameter_group_name         = optional(string)
+    db_parameters                   = optional(map(string), {})
+    db_cluster_parameter_group_name = optional(string)
+    db_cluster_parameters           = optional(map(string), {})
+    enabled_cloudwatch_logs_exports = optional(list(string), [])
+    final_snapshot_identifier       = optional(string, null)
+    password_secret_kms = optional(object({
+      cmk_enabled        = optional(bool, false)
+      kms_key_arn        = optional(string, null)
+      kms_alias          = optional(string, "fleet-rds-password-secret")
+      extra_kms_policies = optional(list(any), [])
+      }), {
+      cmk_enabled        = false
+      kms_key_arn        = null
+      kms_alias          = "fleet-rds-password-secret"
+      extra_kms_policies = []
+    })
+    storage_kms = optional(object({
+      cmk_enabled        = optional(bool, false)
+      kms_key_arn        = optional(string, null)
+      kms_alias          = optional(string, "fleet-rds-storage")
+      extra_kms_policies = optional(list(any), [])
+      }), {
+      cmk_enabled        = false
+      kms_key_arn        = null
+      kms_alias          = "fleet-rds-storage"
+      extra_kms_policies = []
+    })
+    observability = optional(object({
+      performance_insights_enabled = optional(bool, true)
+      retention_period             = optional(number, null)
+      database_insights_mode       = optional(string, null)
+      kms = optional(object({
+        cmk_enabled        = optional(bool, false)
+        kms_key_arn        = optional(string, null)
+        kms_alias          = optional(string, "fleet-rds-performance-insights")
+        extra_kms_policies = optional(list(any), [])
+        }), {
+        cmk_enabled        = false
+        kms_key_arn        = null
+        kms_alias          = "fleet-rds-performance-insights"
+        extra_kms_policies = []
+      })
+      }), {
+      performance_insights_enabled = true
+      retention_period             = null
+      database_insights_mode       = null
+      kms = {
+        cmk_enabled        = false
+        kms_key_arn        = null
+        kms_alias          = "fleet-rds-performance-insights"
+        extra_kms_policies = []
+      }
+    })
+    cloudwatch_log_group = optional(object({
+      retention_in_days = optional(number, 365)
+      skip_destroy      = optional(bool, false)
+      kms = optional(object({
+        cmk_enabled        = optional(bool, false)
+        kms_key_arn        = optional(string, null)
+        kms_alias          = optional(string, "fleet-rds-logs")
+        extra_kms_policies = optional(list(any), [])
+        }), {
+        cmk_enabled        = false
+        kms_key_arn        = null
+        kms_alias          = "fleet-rds-logs"
+        extra_kms_policies = []
+      })
+      }), {
+      retention_in_days = 365
+      skip_destroy      = false
+      kms = {
+        cmk_enabled        = false
+        kms_key_arn        = null
+        kms_alias          = "fleet-rds-logs"
+        extra_kms_policies = []
+      }
+    })
+    master_username              = optional(string, "fleet")
+    database_name                = optional(string, "fleet")
+    snapshot_identifier          = optional(string)
+    cluster_tags                 = optional(map(string), {})
+    preferred_maintenance_window = optional(string, "thu:23:00-fri:00:00")
+    skip_final_snapshot          = optional(bool, true)
+    backup_retention_period      = optional(number, 7)
+    replicas                     = optional(number, 2)
+    serverless                   = optional(bool, false)
+    serverless_min_capacity      = optional(number, 2)
+    serverless_max_capacity      = optional(number, 10)
+    restore_to_point_in_time     = optional(map(string), {})
+    storage_type                 = optional(string)
+  }))
+  default = null
+
+  validation {
+    condition     = var.rds_configs == null || length(var.rds_configs) > 0
+    error_message = "rds_configs must contain at least one cluster configuration when set."
+  }
+  validation {
+    condition     = var.rds_configs == null || length(distinct([for config in values(var.rds_configs) : config.name])) == length(var.rds_configs)
+    error_message = "Each rds_configs entry must use a unique name."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.backtrack_window == null || (config.backtrack_window >= 0 && config.backtrack_window <= 259200)])
+    error_message = "Each rds_configs backtrack_window must be null or between 0 and 259200 seconds."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.storage_type == null || contains(["aurora", "aurora-iopt1"], config.storage_type)])
+    error_message = "Each rds_configs storage_type must be null, \"aurora\", or \"aurora-iopt1\"."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.database_insights_mode == null || contains(["standard", "advanced"], config.observability.database_insights_mode)])
+    error_message = "Each rds_configs observability.database_insights_mode must be null, \"standard\", or \"advanced\"."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.database_insights_mode != "advanced" || config.observability.performance_insights_enabled == true])
+    error_message = "Each rds_configs observability.performance_insights_enabled must be true when database_insights_mode is \"advanced\"."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.database_insights_mode != "advanced" || config.monitoring_interval > 0])
+    error_message = "Each rds_configs monitoring_interval must be greater than 0 when database_insights_mode is \"advanced\"."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.database_insights_mode != "advanced" || config.observability.retention_period == null || config.observability.retention_period >= 465])
+    error_message = "Each rds_configs observability.retention_period must be at least 465 when database_insights_mode is \"advanced\"."
+  }
+  validation {
+    condition     = var.rds_configs == null || alltrue([for config in values(var.rds_configs) : config.observability.performance_insights_enabled == true || (config.observability.database_insights_mode == null && config.observability.kms.cmk_enabled == false && config.observability.kms.kms_key_arn == null)])
+    error_message = "When performance_insights_enabled is false, database_insights_mode must be null and observability KMS must be disabled for that rds_configs entry."
+  }
+}
+
+variable "active_rds_config_name" {
+  description = "Name of the rds_configs entry used by Fleet. Defaults to the synthetic current entry when using legacy rds_config."
+  type        = string
+  default     = "current"
+
+  validation {
+    condition     = var.rds_configs == null ? var.active_rds_config_name == "current" : contains(keys(var.rds_configs), var.active_rds_config_name)
+    error_message = "active_rds_config_name must be current when using rds_config, or a key present in rds_configs."
   }
 }
 
@@ -319,6 +572,7 @@ variable "redis_config" {
     instance_type                 = optional(string, "cache.m5.large")
     apply_immediately             = optional(bool, true)
     automatic_failover_enabled    = optional(bool, false)
+    multi_az_enabled              = optional(bool, false)
     engine                        = optional(string, "redis")
     engine_version                = optional(string, "7.1")
     family                        = optional(string, "redis7")
@@ -340,7 +594,7 @@ variable "redis_config" {
       value = string
     })), [])
     cloudwatch_log_group = optional(object({
-      retention_in_days = optional(number, null)
+      retention_in_days = optional(number, 365)
       skip_destroy      = optional(bool, false)
       kms = optional(object({
         cmk_enabled        = optional(bool, false)
@@ -354,7 +608,7 @@ variable "redis_config" {
         extra_kms_policies = []
       })
       }), {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled = false
@@ -376,6 +630,7 @@ variable "redis_config" {
     instance_type                 = "cache.m5.large"
     apply_immediately             = true
     automatic_failover_enabled    = false
+    multi_az_enabled              = false
     engine                        = "redis"
     engine_version                = "7.1"
     family                        = "redis7"
@@ -389,7 +644,7 @@ variable "redis_config" {
     transit_encryption_enabled = true
     parameter                  = []
     cloudwatch_log_group = {
-      retention_in_days = null
+      retention_in_days = 365
       skip_destroy      = false
       kms = {
         cmk_enabled        = false
@@ -400,6 +655,107 @@ variable "redis_config" {
     }
     log_delivery_configuration = []
     tags                       = {}
+  }
+  description = "The config for the cloudposse/elasticache-redis/aws module. Deprecated: use redis_configs instead."
+
+  validation {
+    condition     = var.redis_config.multi_az_enabled == false || var.redis_config.automatic_failover_enabled == true
+    error_message = "When redis_config multi_az_enabled is true, set automatic_failover_enabled to true in the same config. ElastiCache Multi-AZ requires automatic failover."
+  }
+  validation {
+    condition     = var.redis_config.multi_az_enabled == false || var.redis_config.cluster_size >= 2
+    error_message = "When redis_config multi_az_enabled is true, set cluster_size to at least 2 in the same config. Multi-AZ requires at least one replica in a second Availability Zone."
+  }
+}
+
+variable "redis_configs" {
+  description = "Map of named ElastiCache replication group configurations for blue-green cutovers. When set, redis_config is ignored."
+  type = map(object({
+    name                          = optional(string, "fleet")
+    replication_group_id          = optional(string)
+    elasticache_subnet_group_name = optional(string)
+    allowed_security_group_ids    = optional(list(string), [])
+    subnets                       = optional(list(string))
+    availability_zones            = optional(list(string))
+    cluster_size                  = optional(number, 3)
+    instance_type                 = optional(string, "cache.m5.large")
+    apply_immediately             = optional(bool, true)
+    automatic_failover_enabled    = optional(bool, false)
+    multi_az_enabled              = optional(bool, false)
+    engine                        = optional(string, "redis")
+    engine_version                = optional(string, "7.1")
+    family                        = optional(string, "redis7")
+    at_rest_encryption_enabled    = optional(bool, true)
+    at_rest_kms = optional(object({
+      cmk_enabled        = optional(bool, false)
+      kms_key_arn        = optional(string, null)
+      kms_alias          = optional(string, "fleet-redis-at-rest")
+      extra_kms_policies = optional(list(any), [])
+      }), {
+      cmk_enabled        = false
+      kms_key_arn        = null
+      kms_alias          = "fleet-redis-at-rest"
+      extra_kms_policies = []
+    })
+    transit_encryption_enabled = optional(bool, true)
+    parameter = optional(list(object({
+      name  = string
+      value = string
+    })), [])
+    cloudwatch_log_group = optional(object({
+      retention_in_days = optional(number, 365)
+      skip_destroy      = optional(bool, false)
+      kms = optional(object({
+        cmk_enabled        = optional(bool, false)
+        kms_key_arn        = optional(string, null)
+        kms_alias          = optional(string, "fleet-redis-logs")
+        extra_kms_policies = optional(list(any), [])
+        }), {
+        cmk_enabled        = false
+        kms_key_arn        = null
+        kms_alias          = "fleet-redis-logs"
+        extra_kms_policies = []
+      })
+      }), {
+      retention_in_days = 365
+      skip_destroy      = false
+      kms = {
+        cmk_enabled = false
+        kms_key_arn = null
+        kms_alias   = "fleet-redis-logs"
+      }
+    })
+    log_delivery_configuration = optional(list(map(any)), [])
+    tags                       = optional(map(string), {})
+  }))
+  default = null
+
+  validation {
+    condition     = var.redis_configs == null || length(var.redis_configs) > 0
+    error_message = "redis_configs must contain at least one cache configuration when set."
+  }
+  validation {
+    condition     = var.redis_configs == null || length(distinct([for config in values(var.redis_configs) : config.name])) == length(var.redis_configs)
+    error_message = "Each redis_configs entry must use a unique name."
+  }
+  validation {
+    condition     = var.redis_configs == null || alltrue([for config in values(var.redis_configs) : config.multi_az_enabled == false || config.automatic_failover_enabled == true])
+    error_message = "When a redis_configs entry sets multi_az_enabled to true, set automatic_failover_enabled to true in the same entry. ElastiCache Multi-AZ requires automatic failover."
+  }
+  validation {
+    condition     = var.redis_configs == null || alltrue([for config in values(var.redis_configs) : config.multi_az_enabled == false || config.cluster_size >= 2])
+    error_message = "When a redis_configs entry sets multi_az_enabled to true, set cluster_size to at least 2 in the same entry. Multi-AZ requires at least one replica in a second Availability Zone."
+  }
+}
+
+variable "active_redis_config_name" {
+  description = "Name of the redis_configs entry used by Fleet. Defaults to the synthetic current entry when using legacy redis_config."
+  type        = string
+  default     = "current"
+
+  validation {
+    condition     = var.redis_configs == null ? var.active_redis_config_name == "current" : contains(keys(var.redis_configs), var.active_redis_config_name)
+    error_message = "active_redis_config_name must be current when using redis_config, or a key present in redis_configs."
   }
 }
 
@@ -518,8 +874,9 @@ variable "fleet_config" {
     cpu                          = optional(number, 512)
     pid_mode                     = optional(string, null)
     command                      = optional(list(string), null)
+    linux_parameters             = optional(any, null)
     private_key_delivery_method  = optional(string, "ecs")
-    image                        = optional(string, "fleetdm/fleet:v4.84.1")
+    image                        = optional(string, "fleetdm/fleet:v5.0.0")
     family                       = optional(string, "fleet")
     sidecars                     = optional(list(any), [])
     depends_on                   = optional(list(any), [])
@@ -567,11 +924,11 @@ variable "fleet_config" {
       name = "fleet"
     })
     database = optional(object({
-      password_secret_arn         = string
+      password_secret_arn         = optional(string, null)
       password_secret_kms_key_arn = optional(string, null)
-      user                        = string
-      database                    = string
-      address                     = string
+      user                        = optional(string, null)
+      database                    = optional(string, null)
+      address                     = optional(string, null)
       rr_address                  = optional(string, null)
       }), {
       password_secret_arn         = null
@@ -720,8 +1077,9 @@ variable "fleet_config" {
     cpu                          = 512
     pid_mode                     = null
     command                      = null
+    linux_parameters             = null
     private_key_delivery_method  = "ecs"
-    image                        = "fleetdm/fleet:v4.84.1"
+    image                        = "fleetdm/fleet:v5.0.0"
     family                       = "fleet"
     sidecars                     = []
     depends_on                   = []
@@ -835,19 +1193,6 @@ variable "fleet_config" {
   nullable    = false
 }
 
-variable "migration_config" {
-  type = object({
-    mem = number
-    cpu = number
-  })
-  description = "The configuration object for Fleet's migration task."
-  nullable    = false
-  default = {
-    mem = 2048
-    cpu = 1024
-  }
-}
-
 variable "alb_config" {
   type = object({
     name               = optional(string, "fleet")
@@ -876,7 +1221,7 @@ variable "alb_config" {
     https_listener_rules       = optional(any, [])
     https_overrides            = optional(any, {})
     xff_header_processing_mode = optional(string, null)
-    tls_policy                 = optional(string, "ELBSecurityPolicy-TLS13-1-2-2021-06")
+    tls_policy                 = optional(string, "ELBSecurityPolicy-TLS13-1-2-Res-PQ-2025-09")
     idle_timeout               = optional(number, 905)
     internal                   = optional(bool, false)
     enable_deletion_protection = optional(bool, false)
