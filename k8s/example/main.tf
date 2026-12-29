@@ -5,7 +5,7 @@ module "fleet" {
   hostname         = "fleet.localhost.local"
   replicas         = "3"
   image_repository = "fleetdm/fleet"
-  image_tag        = "v4.79.0"
+  image_tag        = "v4.84.2"
   /*
         Example:
         image_pull_secrets = [
@@ -185,6 +185,14 @@ module "fleet" {
       json           = false
       disable_banner = false
     }
+    /*
+            mdm = {
+                windows = {
+                    wstep_identity_cert_key = "wstep-identity-cert"
+                    wstep_identity_key_key  = "wstep-identity-key"
+                }
+            }
+        */
     carving = {
       s3 = {
         bucket_name         = ""
@@ -213,6 +221,17 @@ module "fleet" {
       secret_name = ""
       license_key = "license-key"
     }
+    /*
+            additional_cas = {
+                enabled = true
+                config_maps = [
+                    { name = "fleet-ca-config" }
+                ]
+                secrets = [
+                    { name = "fleet-ca-secret" }
+                ]
+            }
+        */
     extra_volumes       = []
     extra_volume_mounts = []
     /*
@@ -295,8 +314,8 @@ module "fleet" {
         access_key_id       = ""
         secret_key          = "lambda"
         sts_assume_role_arn = ""
-        status_function     = ""
-        result_function     = ""
+        status_stream       = ""
+        result_stream       = ""
       }
 
       pubsub = {
@@ -310,7 +329,7 @@ module "fleet" {
   database = {
     enabled           = false
     secret_name       = "mysql"
-    address           = "fleet-database-mysql:3306"
+    address           = "mysql:3306"
     database          = "fleet"
     username          = "fleet"
     password_key      = "password"
@@ -325,6 +344,30 @@ module "fleet" {
       ca_cert_key = ""
       cert_key    = ""
       key_key     = ""
+    }
+
+    # Set database.enabled = true to deploy a dev/test MySQL instance.
+    # For production, use an external MySQL and leave enabled = false.
+    mysql = {
+      image_repository = "mysql"
+      image_tag        = "8.4"
+      root_password    = "" # auto-generated if empty
+      password         = "" # auto-generated if empty
+      persistence = {
+        enabled       = true
+        size          = "8Gi"
+        storage_class = ""
+      }
+      resources = {
+        limits = {
+          cpu    = "1"
+          memory = "1Gi"
+        }
+        requests = {
+          cpu    = "100m"
+          memory = "256Mi"
+        }
+      }
     }
   }
 
@@ -359,11 +402,28 @@ module "fleet" {
 
   cache = {
     enabled      = false
-    address      = "fleet-cache-redis-master:6379"
+    address      = "redis:6379"
     database     = "0"
-    use_password = true
+    use_password = false
     secret_name  = "redis"
     password_key = "password"
+
+    # Set cache.enabled = true to deploy a dev/test Valkey instance.
+    # For production, use an external Redis/Valkey and leave enabled = false.
+    redis = {
+      image_repository = "valkey/valkey"
+      image_tag        = "8"
+      resources = {
+        limits = {
+          cpu    = "500m"
+          memory = "512Mi"
+        }
+        requests = {
+          cpu    = "100m"
+          memory = "128Mi"
+        }
+      }
+    }
   }
 
   gke = {

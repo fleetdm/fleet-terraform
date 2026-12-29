@@ -24,4 +24,9 @@ locals {
   environment_variables        = var.environment_variables
   environment_from_config_maps = var.environment_from_config_maps
   environment_from_secrets     = var.environment_from_secrets
+  additional_cas_enabled       = local.fleet.additional_cas.enabled && (length(local.fleet.additional_cas.config_maps) > 0 || length(local.fleet.additional_cas.secrets) > 0)
+  service_port                 = local.fleet.service_port != null ? local.fleet.service_port : local.fleet.listen_port
+  read_replica_tls_enabled     = local.database_read_replica.enabled && try(local.database_read_replica.tls.enabled, false)
+  # The primary and the read replica both read their TLS files from database.secret_name.
+  mount_mysql_tls = local.database.tls.enabled || local.read_replica_tls_enabled
 }
