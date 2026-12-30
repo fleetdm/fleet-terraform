@@ -52,6 +52,27 @@ jobs:
               echo "value=$(find ./ -type f -name '*.tf' | awk -F/ 'BEGIN { OFS="/" } ; {$NF=""; print }' | sort -u | jq -c -s -R 'split("\n")[:-1]')" >> ${GITHUB_OUTPUT}
               ;;
           esac
+  tffmt:
+    name: terraform fmt (entire repo)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@63c24ba6bd7ba022e95695ff85de572c04a18142 # v2.7.0
+        with:
+          egress-policy: audit
+
+      - name: Clone repo
+        uses: actions/checkout@c85c95e3d7251135ab7dc9ce3241c5835cc595a9 # v3.5.3
+
+      - name: Install terraform
+        uses: hashicorp/setup-terraform@633666f66e0061ca3b725c73b2ec20cd13a8fdd1 # v2.0.3
+        with:
+          terraform_version: 1.12.0
+
+      # The tfvalidate matrix only covers changed directories, so check the whole repo here.
+      - name: Check formatting
+        run: terraform fmt -check -recursive -diff
+
   tfvalidate:
     name: terraform validate
     runs-on: ubuntu-latest
