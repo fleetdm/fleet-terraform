@@ -8,6 +8,15 @@ resource "kubernetes_service_account" "fleet-sa" {
     }
     annotations = local.gke.workload_identity_email != "" ? merge(local.service_account_annotations, { "iam.gke.io/gcp-service-account" = local.gke.workload_identity_email }) : local.service_account_annotations
   }
+
+  # OpenShift adds its own pull secret to every service account.
+  lifecycle {
+    ignore_changes = [
+      metadata[0].annotations["openshift.io/internal-registry-pull-secret-ref"],
+      image_pull_secret,
+      secret
+    ]
+  }
 }
 
 resource "kubernetes_role" "fleet-role" {
@@ -19,12 +28,12 @@ resource "kubernetes_role" "fleet-role" {
   rule {
     api_groups = [""]
     resources  = ["secrets"]
-    resource_names = tolist([
-      local.database.secret_name != "" ? local.database.secret_name : "",
-      local.cache.secret_name != "" ? local.cache.secret_name : "",
-      local.fleet.secret_name != "" ? local.fleet.secret_name : "",
-      local.osquery.secret_name != "" ? local.osquery.secret_name : ""
-    ])
+    resource_names = concat([
+      local.database.secret_name,
+      local.cache.secret_name,
+      local.fleet.secret_name,
+      local.osquery.secret_name
+    ], local.image_pull_secrets[*].name)
     verbs = ["get"]
   }
   depends_on = [

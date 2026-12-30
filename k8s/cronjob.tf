@@ -1,4 +1,6 @@
 resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
+  count = local.vuln_processing.dedicated ? 1 : 0
+
   metadata {
     name      = "fleet-vulnprocessing"
     namespace = data.kubernetes_namespace.fleet.metadata[0].name
@@ -32,8 +34,9 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
               for_each = local.additional_cas_enabled ? [1] : []
 
               content {
-                name  = "install-trusted-cas"
-                image = "${local.image_repository}:${local.image_tag}"
+                name              = "install-trusted-cas"
+                image             = "${local.image_repository}:${local.image_tag}"
+                image_pull_policy = local.image_pull_policy
 
                 security_context {
                   run_as_user                = 0
@@ -82,8 +85,9 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
             }
 
             container {
-              name  = "fleet-vulnprocessing"
-              image = "${local.image_repository}:${local.image_tag}"
+              name              = "fleet-vulnprocessing"
+              image             = "${local.image_repository}:${local.image_tag}"
+              image_pull_policy = local.image_pull_policy
 
               command = ["/bin/sh", "-c"]
               args = local.gke.cloud_sql.enable_proxy ? [
@@ -220,7 +224,7 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
               }
 
               dynamic "env" {
-                for_each = local.database_read_replica.enabled ? [
+                for_each = local.database_read_replica.enabled && local.database_read_replica.password_path == "" ? [
                   {
                     name = "FLEET_MYSQL_READ_REPLICA_PASSWORD",
                     value_from = {
@@ -526,69 +530,118 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
             }
 
             dynamic "affinity" {
-              for_each = local.affinity_rules.required_during_scheduling_ignored_during_execution != null ? local.affinity_rules.required_during_scheduling_ignored_during_execution : null
+              for_each = local.pod_affinity_enabled || local.pod_anti_affinity_enabled ? [1] : []
 
               content {
-                pod_affinity {
-                  required_during_scheduling_ignored_during_execution {
-                    label_selector {
-                      match_expressions {
-                        key      = affinity.value.label_selector.match_expressions[*].key
-                        operator = affinity.value.label_selector.match_expressions[*].operator
-                        values   = affinity.value.label_selector.match_expressions[*].values
+                dynamic "pod_affinity" {
+                  for_each = local.pod_affinity_enabled ? [local.pod_affinity] : []
+
+                  content {
+                    dynamic "required_during_scheduling_ignored_during_execution" {
+                      for_each = pod_affinity.value.required
+                      iterator = rule
+
+                      content {
+                        label_selector {
+                          match_labels = try(rule.value.label_selector.match_labels, null)
+
+                          dynamic "match_expressions" {
+                            for_each = try(rule.value.label_selector.match_expressions, [])
+                            iterator = expression
+
+                            content {
+                              key      = expression.value.key
+                              operator = expression.value.operator
+                              values   = try(expression.value.values, null)
+                            }
+                          }
+                        }
+                        topology_key = rule.value.topology_key
                       }
                     }
-                    topology_key = affinity.value.topology_key
-                  }
-                }
-              }
-            }
 
-            dynamic "affinity" {
-              for_each = local.affinity_rules.preferred_during_scheduling_ignored_during_execution != null ? local.affinity_rules.preferred_during_scheduling_ignored_during_execution : null
+                    dynamic "preferred_during_scheduling_ignored_during_execution" {
+                      for_each = pod_affinity.value.preferred
+                      iterator = rule
 
-              content {
-                pod_affinity {
-                  preferred_during_scheduling_ignored_during_execution {
-                    pod_affinity_term {
-                      preference = affinity.value.preference
-                    }
-                    topology_key = affinity.value.topology_key
-                  }
-                }
-              }
-            }
+                      content {
+                        weight = rule.value.weight
 
+                        pod_affinity_term {
+                          label_selector {
+                            match_labels = try(rule.value.label_selector.match_labels, null)
 
-            dynamic "affinity" {
-              for_each = local.anti_affinity_rules.required_during_scheduling_ignored_during_execution != null ? local.affinity_rules.required_during_scheduling_ignored_during_execution : null
+                            dynamic "match_expressions" {
+                              for_each = try(rule.value.label_selector.match_expressions, [])
+                              iterator = expression
 
-              content {
-                pod_anti_affinity {
-                  required_during_scheduling_ignored_during_execution {
-                    label_selector {
-                      match_expressions {
-                        key      = affinity.value.label_selector.match_expressions[*].key
-                        operator = affinity.value.label_selector.match_expressions[*].operator
-                        values   = affinity.value.label_selector.match_expressions[*].values
+                              content {
+                                key      = expression.value.key
+                                operator = expression.value.operator
+                                values   = try(expression.value.values, null)
+                              }
+                            }
+                          }
+                          topology_key = rule.value.topology_key
+                        }
                       }
                     }
-                    topology_key = affinity.value.topology_key
                   }
                 }
-              }
-            }
 
-            dynamic "affinity" {
-              for_each = local.anti_affinity_rules.preferred_during_scheduling_ignored_during_execution != null ? local.affinity_rules.preferred_during_scheduling_ignored_during_execution : null
+                dynamic "pod_anti_affinity" {
+                  for_each = local.pod_anti_affinity_enabled ? [local.pod_anti_affinity] : []
 
-              content {
-                pod_anti_affinity {
-                  preferred_during_scheduling_ignored_during_execution {
-                    pod_affinity_term {
-                      label_selector = affinity.value.label_selector.label_selector
+                  content {
+                    dynamic "required_during_scheduling_ignored_during_execution" {
+                      for_each = pod_anti_affinity.value.required
+                      iterator = rule
+
+                      content {
+                        label_selector {
+                          match_labels = try(rule.value.label_selector.match_labels, null)
+
+                          dynamic "match_expressions" {
+                            for_each = try(rule.value.label_selector.match_expressions, [])
+                            iterator = expression
+
+                            content {
+                              key      = expression.value.key
+                              operator = expression.value.operator
+                              values   = try(expression.value.values, null)
+                            }
+                          }
+                        }
+                        topology_key = rule.value.topology_key
+                      }
                     }
-                    topology_key = affinity.value.topology_key
+
+                    dynamic "preferred_during_scheduling_ignored_during_execution" {
+                      for_each = pod_anti_affinity.value.preferred
+                      iterator = rule
+
+                      content {
+                        weight = rule.value.weight
+
+                        pod_affinity_term {
+                          label_selector {
+                            match_labels = try(rule.value.label_selector.match_labels, null)
+
+                            dynamic "match_expressions" {
+                              for_each = try(rule.value.label_selector.match_expressions, [])
+                              iterator = expression
+
+                              content {
+                                key      = expression.value.key
+                                operator = expression.value.operator
+                                values   = try(expression.value.values, null)
+                              }
+                            }
+                          }
+                          topology_key = rule.value.topology_key
+                        }
+                      }
+                    }
                   }
                 }
               }
@@ -620,7 +673,7 @@ resource "kubernetes_cron_job_v1" "fleet_vuln_processing_cron_job" {
     }
   }
   depends_on = [
-    resource.kubernetes_job.migration, // Include when migration is enabled
+    resource.kubernetes_job.migration,
     resource.kubernetes_service_account.fleet-sa
   ]
 }

@@ -29,7 +29,8 @@ resource "kubernetes_ingress_v1" "fleet-ingress" {
             for_each = rule.value.paths
 
             content {
-              path = path.value.path
+              path      = path.value.path
+              path_type = try(path.value.path_type, "ImplementationSpecific")
 
               backend {
                 service {

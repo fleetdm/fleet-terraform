@@ -16,6 +16,12 @@ variable "replicas" {
   description = "Used to drive the number of fleet deployment replicas."
 }
 
+variable "revision_history_limit" {
+  type        = number
+  default     = 10
+  description = "Number of old ReplicaSets to keep for rolling back the fleet deployment."
+}
+
 variable "image_repository" {
   type        = string
   default     = "fleetdm/fleet"
@@ -24,8 +30,14 @@ variable "image_repository" {
 
 variable "image_tag" {
   type        = string
-  default     = "v4.84.2"
+  default     = "v4.96.0"
   description = "Used to populate the fleet version that will be deployed."
+}
+
+variable "image_pull_policy" {
+  type        = string
+  default     = null
+  description = "Used to set the image pull policy for the fleet containers: Always, IfNotPresent or Never. When null, Kubernetes uses Always for the latest tag and IfNotPresent for other tags."
 }
 
 variable "image_pull_secrets" {
@@ -89,7 +101,7 @@ variable "tolerations" {
 variable "environment_variables" {
   type        = list(map(string))
   default     = []
-  description = "Used to configure additional environment variables for the fleet deployment, migration job, and vuln-processing cron job. These render as `env` entries, which take precedence over `environment_from_config_maps` and `environment_from_secrets`, so do not supply the same name through both."
+  description = "Used to configure additional environment variables for the fleet deployment, migration job, and vuln-processing cron job. These render as `env` entries, which take precedence over `environment_from_config_maps` and `environment_from_secrets`, so do not supply the same name through both. Entries with an empty value are skipped."
 }
 
 variable "environment_from_config_maps" {
@@ -239,6 +251,7 @@ variable "fleet" {
         prefix              = optional(string, "")
         endpoint_url        = optional(string, "")
         force_s3_path_style = optional(bool, false)
+        gcs_iam_auth        = optional(bool, false)
         region              = optional(string, "")
         access_key_id       = optional(string, "")
         secret_key          = optional(string, "s3-software-installers")
@@ -251,6 +264,7 @@ variable "fleet" {
         prefix              = optional(string, "")
         endpoint_url        = optional(string, "")
         force_s3_path_style = optional(bool, false)
+        gcs_iam_auth        = optional(bool, false)
         region              = optional(string, "")
         access_key_id       = optional(string, "")
         secret_key          = optional(string, "s3-bucket")
@@ -269,9 +283,10 @@ variable "fleet" {
       secrets     = optional(list(object({ name = string })), [])
     }), { enabled = false, config_maps = [], secrets = [] })
     security_context = object({
-      run_as_user     = optional(number, null)
-      run_as_group    = optional(number, null)
-      run_as_non_root = optional(bool, true)
+      run_as_user               = optional(number, null)
+      run_as_group              = optional(number, null)
+      run_as_non_root           = optional(bool, true)
+      read_only_root_filesystem = optional(bool, true)
     })
   })
   description = "Used to configure Fleet specific values for use in the Fleet deployment, migration job, and vuln-processing cron job."
@@ -314,8 +329,11 @@ variable "osquery" {
         access_key_id       = optional(string, "")
         secret_key          = optional(string, "lambda")
         sts_assume_role_arn = optional(string, "")
-        status_stream       = optional(string, "")
-        result_stream       = optional(string, "")
+        status_function     = optional(string, "")
+        result_function     = optional(string, "")
+        # Older names for status_function and result_function.
+        status_stream = optional(string, "")
+        result_stream = optional(string, "")
       })
       pubsub = object({
         project      = optional(string, "")
