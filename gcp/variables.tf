@@ -213,22 +213,22 @@ variable "fleet_config" {
   sensitive   = true
   type = object({
     installers_bucket_name          = string
-    image_tag                       = string
-    fleet_cpu                       = string
-    fleet_memory                    = string
-    debug_logging                   = bool
+    image_tag                       = optional(string, "fleetdm/fleet:v5.0.0")
+    fleet_cpu                       = optional(string, "1000m")
+    fleet_memory                    = optional(string, "4096Mi")
+    debug_logging                   = optional(bool, false)
     license_key                     = optional(string)
     fleet_server_private_key        = optional(string) # Plaintext (dev/test only). If null and `fleet_server_private_key_secret` is null, a 32-char key is auto-generated.
     fleet_server_private_key_secret = optional(string) # Short secret_id of an existing Secret Manager secret in the same project. Takes precedence over plaintext.
-    min_instance_count              = number
-    max_instance_count              = number
-    exec_migration                  = bool
-    use_h2c                         = bool
-    extra_env_vars                  = optional(map(string))
+    min_instance_count              = optional(number, 1)
+    max_instance_count              = optional(number, 5)
+    exec_migration                  = optional(bool, true)
+    use_h2c                         = optional(bool, false)
+    extra_env_vars                  = optional(map(string), {})
     extra_secret_env_vars = optional(map(object({
       secret  = string
       version = string
-    })))
+    })), {})
   })
   default = {
     image_tag              = "fleetdm/fleet:v5.0.0"
